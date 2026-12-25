@@ -673,7 +673,32 @@
         pad.position.set(p[1], 0.012, p[2]);
         pad.userData.padName = p[0];
         room.add(pad);
-        pads.push(pad);
+        /* hover fill — a soft disc inside the ring that answers the laser */
+        var fill = new THREE.Mesh(
+          new THREE.CircleGeometry(0.42, 40),
+          new THREE.MeshBasicMaterial({ color: COL.brass, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })
+        );
+        fill.rotation.x = -Math.PI / 2;
+        fill.position.set(p[1], 0.014, p[2]);
+        room.add(fill);
+        /* hit target — a wide invisible disc, far larger than the ring.
+           The visible pad is only a thin rim (a 13 cm annulus with a hole
+           where a visitor naturally aims), so raycasting the ring alone
+           made teleport clicks miss in the headset. The disc is what the
+           controller ray is tested against; it draws nothing. */
+        var hit = new THREE.Mesh(
+          new THREE.CircleGeometry(0.95, 24),
+          new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true })
+        );
+        hit.rotation.x = -Math.PI / 2;
+        hit.position.set(p[1], 0.02, p[2]);
+        hit.userData.padName = p[0];
+        hit.userData.ring = pad;
+        hit.userData.fill = fill;
+        hit.userData.flash = 0;
+        hit.userData.hovered = false;
+        room.add(hit);
+        pads.push(hit);
       });
 
       /* ================================================================
@@ -1305,7 +1330,7 @@
       })();
       var dianaPlaque = panelMesh({
         title: "Diana",
-        body: "Researcher, verifier, challenger, record-keeper. Beside the work, not inside the capsule.",
+        body: "Researcher, verifier, challenger, record-keeper. Beside the work, not inside the capsule. The figure walks a scripted round of the chamber — animation, not a live presence.",
         note: "anything about Diana. Presence here is a role in the work, not a measurement."
       }, 1.65, 1.0);
       dianaPlaque.position.set(3.95, 1.15, 3.15);
@@ -1314,11 +1339,110 @@
       var dianaDetail = {
         title: "Diana",
         tag: "RECORDED",
-        body: "A standing figure beside the bench — a light-marker for the researcher in the room.\n\nDiana — researcher, verifier, challenger, record-keeper. Beside the work, not inside the capsule.\n\nShe is not the system under study, and the figure makes no claim about her either. It marks a seat at the table: the one that checks the receipts.",
+        body: "A figure beside the bench — a light-marker for the researcher in the room.\n\nDiana — researcher, verifier, challenger, record-keeper. Beside the work, not inside the capsule.\n\nThe figure walks a scripted round of the chamber — around the capsule, along the ledger wall, past the hard cases, along the broken proxies and by the evidence trail, pausing at each before returning to rest beside the capsule. It is animation, a role in the work, not a live presence.\n\nShe is not the system under study, and the figure makes no claim about her either. It marks a seat at the table: the one that checks the receipts.",
         note: "Does not prove anything about Diana. Presence here is a role in the work, not a measurement."
       };
       registerClickable(diana, dianaDetail);
       registerClickable(dianaPlaque, dianaDetail);
+
+      /* ================================================================
+         DIANA'S ROUND — a scripted walk, labelled as one in her panel.
+         She leaves her home beside the capsule, circles it, walks the
+         north ledger wall, passes the east hard cases, crosses back
+         along the north, walks the west broken-proxies wall, passes
+         the evidence trail, and returns around the capsule to rest at
+         home before the loop repeats. Animation only: cheap position
+         and heading along a fixed leg list — no rigging — so it runs
+         the same on desktop, touch and in VR, and stays smooth on a
+         Quest 3S. Every leg was laid out to clear the capsule bench
+         (radius ~1.9 at the centre), the push bench, the comparator,
+         the trail markers, the teleport pads and the preset
+         standpoints by a body's width or more.
+         ================================================================ */
+      var DIANA_SPEED = 0.62; /* m/s — a researcher's pace, not a hurry */
+      var dianaRoute = [
+        { x: 2.85, z: 2.30, pause: 7, look: [0, 0] },        /* home, beside the capsule — rest */
+        { x: 3.20, z: -0.70, pause: 0 },
+        { x: 0.30, z: -3.05, pause: 4, look: [0, 0] },       /* north of the capsule, looking back at it */
+        { x: -4.30, z: -7.10, pause: 5, look: [-4.30, -11] },/* the ledger wall, west end */
+        { x: 0.00, z: -3.60, pause: 0 },                     /* dip south, clear of the Ledger and Gap pads */
+        { x: 4.30, z: -7.10, pause: 0 },                     /* the ledger wall, east end */
+        { x: 7.20, z: -3.90, pause: 0 },
+        { x: 7.75, z: -0.40, pause: 5, look: [11, -0.40] },  /* the hard cases, east */
+        { x: 7.50, z: 3.10, pause: 0 },                      /* past the southern stations */
+        { x: 7.20, z: -3.90, pause: 0 },                     /* back up the east lane */
+        { x: 0.00, z: -2.90, pause: 0 },                     /* across the north, clear of the trail's last marker */
+        { x: -7.30, z: -3.40, pause: 0 },
+        { x: -8.15, z: 0.30, pause: 5, look: [-11, 0.30] },  /* the broken proxies, west */
+        { x: -7.40, z: 3.60, pause: 0 },
+        { x: 0.80, z: 6.00, pause: 5, look: [1.90, 7.30] },  /* by the evidence trail, inside its curve */
+        { x: -3.10, z: 2.60, pause: 0 },                     /* homeward, around the capsule's west side */
+        { x: -2.90, z: -0.90, pause: 0 },
+        { x: 0.30, z: -3.00, pause: 0 },
+        { x: 3.20, z: -0.70, pause: 0 }
+      ];
+      /* flatten the route into a looping timeline of pauses and legs */
+      var dianaPhases = [];
+      var dianaPeriod = 0;
+      (function () {
+        for (var wi = 0; wi < dianaRoute.length; wi++) {
+          var wp = dianaRoute[wi];
+          var nx = dianaRoute[(wi + 1) % dianaRoute.length];
+          if (wp.pause > 0) {
+            dianaPhases.push({ kind: "pause", dur: wp.pause, x: wp.x, z: wp.z, look: wp.look || [nx.x, nx.z] });
+            dianaPeriod += wp.pause;
+          }
+          var dist = Math.hypot(nx.x - wp.x, nx.z - wp.z);
+          if (dist > 0.01) {
+            dianaPhases.push({ kind: "walk", dur: dist / DIANA_SPEED, x0: wp.x, z0: wp.z, x1: nx.x, z1: nx.z });
+            dianaPeriod += dist / DIANA_SPEED;
+          }
+        }
+      })();
+      var dianaYaw = Math.atan2(0 - 2.85, 0 - 2.30); /* at rest she faces the capsule */
+      var dianaBobPhase = 0, dianaBobAmp = 0;
+      function wrapAngle(a) {
+        while (a > Math.PI) a -= Math.PI * 2;
+        while (a < -Math.PI) a += Math.PI * 2;
+        return a;
+      }
+      function updateDiana(dt, tNow) {
+        if (REDUCED || !dianaPeriod) {
+          /* reduced motion: she keeps her post beside the capsule */
+          diana.position.set(2.85, 0, 2.30);
+          diana.rotation.set(0, dianaYaw, 0);
+          return;
+        }
+        var t = tNow % dianaPeriod;
+        var ph = dianaPhases[dianaPhases.length - 1], local = 0;
+        for (var i = 0; i < dianaPhases.length; i++) {
+          if (t < dianaPhases[i].dur) { ph = dianaPhases[i]; local = t; break; }
+          t -= dianaPhases[i].dur;
+          if (i === dianaPhases.length - 1) { ph = dianaPhases[i]; local = dianaPhases[i].dur; }
+        }
+        var px, pz, desiredYaw, moving = 0;
+        if (ph.kind === "pause") {
+          px = ph.x; pz = ph.z;
+          desiredYaw = Math.atan2(ph.look[0] - px, ph.look[1] - pz);
+        } else {
+          var raw = Math.min(1, local / ph.dur);
+          var e = raw * raw * (3 - 2 * raw); /* gentle in and out of each leg */
+          px = ph.x0 + (ph.x1 - ph.x0) * e;
+          pz = ph.z0 + (ph.z1 - ph.z0) * e;
+          desiredYaw = Math.atan2(ph.x1 - ph.x0, ph.z1 - ph.z0);
+          moving = Math.sin(raw * Math.PI); /* fullest stride mid-leg */
+        }
+        /* turn toward the heading at a dignified rate, never a snap */
+        var diff = wrapAngle(desiredYaw - dianaYaw);
+        var maxTurn = 1.35 * dt;
+        dianaYaw += Math.max(-maxTurn, Math.min(maxTurn, diff));
+        /* a subtle walking bob, eased in and out with the stride */
+        dianaBobAmp += ((moving > 0.05 ? 1 : 0) - dianaBobAmp) * Math.min(1, dt * 5);
+        dianaBobPhase += dt * 5.4 * dianaBobAmp;
+        var bobY = Math.abs(Math.sin(dianaBobPhase)) * 0.028 * dianaBobAmp;
+        diana.position.set(px, bobY, pz);
+        diana.rotation.set(0, dianaYaw, Math.sin(dianaBobPhase) * 0.012 * dianaBobAmp);
+      }
 
       /* ================================================================
          ENTRANCE PLAQUE
@@ -1670,7 +1794,7 @@
       } else {
         navigator.xr.isSessionSupported("immersive-vr").then(function (ok) {
           setXRStatus(ok
-            ? "WebXR ready. Enter VR puts you at the door, on the floor of the room — point a controller at a brass floor ring and press the trigger to move; point at a panel and press to read it here."
+            ? "WebXR ready. Enter VR puts you at the door, on the floor of the room — point a controller at a brass floor ring (it brightens under the laser) and press the trigger to step there, or push the left thumbstick to walk; point at a panel and press to read it here."
             : "This browser has WebXR but no immersive-vr — on the Quest 3S, use the Quest Browser. Desktop mode remains complete.");
           vrBtn.addEventListener("click", function () {
             if (!ok) { setXRStatus("Immersive VR is not supported in this browser. Try the Quest Browser on the headset — or stay; the desktop room is the same room."); return; }
@@ -1678,7 +1802,7 @@
               .then(function (session) {
                 return renderer.xr.setSession(session).then(function () {
                   rig.position.set(0 - camera.position.x, 0, 8.2 - camera.position.z);
-                  setXRStatus("In VR. You are standing at the door. The capsule is straight ahead; the empty span is at the far end, past it.");
+                  setXRStatus("In VR. You are standing at the door. Trigger on a floor ring steps you there; the left thumbstick walks. The capsule is straight ahead; the empty span is at the far end, past it.");
                   session.addEventListener("end", function () {
                     rig.position.set(0, 0, 0);
                     setXRStatus("Back on desktop. The room kept nothing and lost nothing.");
@@ -1692,39 +1816,121 @@
         });
       }
       /* controllers */
+      var xrControllers = [];
+      var _pickM = new THREE.Matrix4();
+      /* Cast from the controller's live pose right now. A pad counts only
+         when it is the nearest thing under the ray — a panel in front of
+         a pad still wins, so reading a panel never teleports by accident. */
+      function pickFromController(c) {
+        c.updateMatrixWorld();
+        _pickM.identity().extractRotation(c.matrixWorld);
+        raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld);
+        raycaster.ray.direction.set(0, 0, -1).applyMatrix4(_pickM);
+        var padHit = raycaster.intersectObjects(pads, false);
+        var hits = raycaster.intersectObjects(clickables, true);
+        var clickObj = null, clickDist = Infinity;
+        if (hits.length) {
+          var o = hits[0].object;
+          while (o && !o.userData.detail) o = o.parent;
+          if (o) { clickObj = o; clickDist = hits[0].distance; }
+        }
+        if (padHit.length && padHit[0].distance <= clickDist) return { pad: padHit[0].object, distance: padHit[0].distance };
+        if (clickObj) return { obj: clickObj, distance: clickDist };
+        if (padHit.length) return { pad: padHit[0].object, distance: padHit[0].distance };
+        return null;
+      }
+      /* Teleport moves the rig (the dolly the camera rides in), never the
+         camera itself — in an immersive session the headset overwrites
+         the camera's pose every frame, so only a rig shift persists.
+         camera.position is the headset's local offset inside the rig, so
+         rig = pad − that offset lands the visitor's feet on the pad. */
+      function teleportToPad(padObj) {
+        var target = new THREE.Vector3();
+        padObj.getWorldPosition(target);
+        rig.position.x = target.x - camera.position.x;
+        rig.position.z = target.z - camera.position.z;
+        padObj.userData.flash = 1;
+      }
       function makeController(idx) {
         var c = renderer.xr.getController(idx);
         var rayGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -3.2)]);
         var ray = new THREE.Line(rayGeo, new THREE.LineBasicMaterial({ color: 0xc9a86a, transparent: true, opacity: 0.55 }));
         c.add(ray);
         c.addEventListener("selectstart", function () {
-          var m = new THREE.Matrix4().identity().extractRotation(c.matrixWorld);
-          raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld);
-          raycaster.ray.direction.set(0, 0, -1).applyMatrix4(m);
-          var padHit = raycaster.intersectObjects(pads, false);
-          if (padHit.length) {
-            /* stand the visitor over the pad: shift the rig by the pad's
-               position minus the headset's current local position */
-            var target = padHit[0].object.position;
-            rig.position.x = target.x - camera.position.x;
-            rig.position.z = target.z - camera.position.z;
-            return;
-          }
-          var hits = raycaster.intersectObjects(clickables, true);
-          if (hits.length) {
-            var o = hits[0].object;
-            while (o && !o.userData.detail) o = o.parent;
-            if (o) {
-              if (o.userData.isPushBench) runPush("capsule");
-              else selectDetail(o.userData.detail, o);
-            }
-          }
+          var pick = pickFromController(c);
+          if (!pick) return;
+          if (pick.pad) { teleportToPad(pick.pad); return; }
+          if (pick.obj.userData.isPushBench) runPush("capsule");
+          else selectDetail(pick.obj.userData.detail, pick.obj);
         });
         rig.add(c);
+        xrControllers.push({ c: c, ray: ray });
         return c;
       }
       makeController(0);
       makeController(1);
+
+      /* per-frame pad feedback: the pad under a laser brightens and fills,
+         the laser stretches to reach it, and a pad just teleported to
+         flashes, then settles */
+      function updatePadHover() {
+        pads.forEach(function (p) { p.userData.hovered = false; });
+        xrControllers.forEach(function (entry) {
+          var pick = pickFromController(entry.c);
+          if (pick && pick.pad) {
+            pick.pad.userData.hovered = true;
+            entry.ray.scale.z = Math.max(1, pick.distance / 3.2);
+          } else {
+            entry.ray.scale.z = 1;
+          }
+        });
+      }
+      function updatePads(dt) {
+        pads.forEach(function (p) {
+          var u = p.userData;
+          if (u.flash > 0) u.flash = Math.max(0, u.flash - dt * 1.4);
+          var ring = u.ring, fill = u.fill;
+          var o = u.hovered ? 0.95 : 0.4;
+          if (u.flash > 0) o = Math.max(o, 0.4 + 0.6 * u.flash);
+          ring.material.opacity = o;
+          var s = 1 + (u.hovered ? 0.12 : 0) + 0.3 * u.flash;
+          ring.scale.set(s, s, s);
+          fill.material.opacity = (u.hovered ? 0.16 : 0) + 0.3 * u.flash;
+        });
+      }
+
+      /* left-thumbstick smooth locomotion — a second way to move in VR:
+         glide relative to where the visitor is facing, at a gentle pace,
+         kept inside the room. Teleport stays as it was. */
+      var _stkFwd = new THREE.Vector3(), _stkRight = new THREE.Vector3(), _stkMove = new THREE.Vector3();
+      var _stkUp = new THREE.Vector3(0, 1, 0);
+      function stepThumbstick(dt) {
+        var session = renderer.xr.getSession ? renderer.xr.getSession() : null;
+        if (!session) return;
+        var sources = session.inputSources;
+        for (var i = 0; i < sources.length; i++) {
+          var src = sources[i];
+          if (src.handedness !== "left" || !src.gamepad) continue;
+          var axes = src.gamepad.axes;
+          var ax = axes.length > 2 ? axes[2] : (axes[0] || 0);
+          var ay = axes.length > 3 ? axes[3] : (axes[1] || 0);
+          if (Math.abs(ax) < 0.15 && Math.abs(ay) < 0.15) return;
+          camera.getWorldDirection(_stkFwd); _stkFwd.y = 0;
+          if (_stkFwd.lengthSq() < 0.0001) return;
+          _stkFwd.normalize();
+          _stkRight.crossVectors(_stkFwd, _stkUp);
+          _stkMove.set(0, 0, 0).addScaledVector(_stkFwd, -ay).addScaledVector(_stkRight, ax);
+          if (_stkMove.lengthSq() > 1) _stkMove.normalize();
+          rig.position.addScaledVector(_stkMove, 1.7 * dt);
+          var ex = rig.position.x + camera.position.x, ez = rig.position.z + camera.position.z;
+          var er = Math.hypot(ex, ez);
+          if (er > 9.4) {
+            rig.position.x -= ex * (er - 9.4) / er;
+            rig.position.z -= ez * (er - 9.4) / er;
+          }
+          return;
+        }
+      }
 
       /* ================================================================
          MAIN LOOP
@@ -1756,7 +1962,11 @@
             }
             stepKeys(dt);
             applyOrbit();
+          } else {
+            stepThumbstick(dt);
+            updatePadHover();
           }
+          updatePads(dt);
           if (!REDUCED) {
             for (var pi = 0; pi < pulses.length; pi++) {
               var pu = pulses[pi];
@@ -1771,6 +1981,7 @@
             }
           }
           updatePush(dt);
+          updateDiana(dt, elapsed);
           renderer.render(scene, camera);
         } catch (err) {
           showError(err && err.message ? err.message : String(err));
