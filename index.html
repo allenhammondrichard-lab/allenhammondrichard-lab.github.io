@@ -1017,8 +1017,8 @@
       (function () {
         var a = 45.75 * Math.PI / 180, R = 10.62;
         var gap = new THREE.Group();
-        var fm = std(COL.brass, 0.35, 0.8);
-        var fw = 0.53, fh = 1.42, t = 0.05;
+        var fm = std(COL.brass, 0.35, 0.8, { emissive: COL.brass, emissiveIntensity: 0.4 });
+        var fw = 0.53, fh = 1.42, t = 0.08;
         [[0, fh / 2, fw, t], [0, -fh / 2, fw, t], [-fw / 2, 0, t, fh], [fw / 2, 0, t, fh]].forEach(function (e) {
           var edge = box(e[2], e[3], 0.04, fm);
           edge.position.set(e[0], e[1], 0);
