@@ -191,7 +191,7 @@
         margin-top: 2px;
         padding: 4px 9px;
         border-radius: 999px;
-        font-size: 10.5px;
+        font-size: 14px;
         font-weight: 700;
         letter-spacing: 0.07em;
         color: #0d1420;
@@ -1015,10 +1015,10 @@
       });
       /* the kept-apart gap: an empty frame where no panel hangs */
       (function () {
-        var a = 47.5 * Math.PI / 180, R = 10.62;
+        var a = 45.75 * Math.PI / 180, R = 10.62;
         var gap = new THREE.Group();
         var fm = std(0x39485a, 0.45, 0.7);
-        var fw = 2.35, fh = 1.42, t = 0.05;
+        var fw = 0.53, fh = 1.42, t = 0.05;
         [[0, fh / 2, fw, t], [0, -fh / 2, fw, t], [-fw / 2, 0, t, fh], [fw / 2, 0, t, fh]].forEach(function (e) {
           var edge = box(e[2], e[3], 0.04, fm);
           edge.position.set(e[0], e[1], 0);
@@ -1209,6 +1209,9 @@
           station: st.name
         });
         grp.userData.stationName = st.name;
+        sbtn.userData.isStationBtn = true;
+        sbtn.userData.stationName = st.name;
+        registerClickable(sbtn, grp.userData.detail);
         stationByName[st.name] = st;
       });
 
@@ -1476,10 +1479,15 @@
          home before the loop repeats. Animation only: cheap position
          and heading along a fixed leg list — no rigging — so it runs
          the same on desktop, touch and in VR, and stays smooth on a
-         Quest 3S. Every leg was laid out to clear the capsule bench
-         (radius ~1.9 at the centre), the push bench, the comparator,
-         the trail markers, the teleport pads and the preset
-         standpoints by a body's width or more.
+         Quest 3S. Segment-measured clearances with Diana's 0.40 m
+         floor ring: capsule bench base (radius 1.88) — closest pass
+         2.56 m centre-line, 0.28 m ring-to-base; trail stones —
+         closest 0.82 m centre-to-centre, 0.22 m ring-to-rim, on the
+         homeward leg past Step 7, whose dotted line that leg crosses;
+         the missing bridge span is never crossed — closest approach
+         1.54 m segment-measured, waypoints at least 1.80 m from its
+         corners; teleport pads are raycast discs, not obstacles, and
+         her ring may pass over their edges.
          ================================================================ */
       var DIANA_SPEED = 0.62; /* m/s — a researcher's pace, not a hurry */
       var dianaRoute = [
@@ -1493,14 +1501,14 @@
         { x: 7.75, z: -0.40, pause: 5, look: [11, -0.40] },  /* the hard cases, east */
         { x: 7.50, z: 3.10, pause: 0 },                      /* past the southern stations */
         { x: 7.20, z: -3.90, pause: 0 },                     /* back up the east lane */
-        { x: 0.00, z: -2.90, pause: 0 },                     /* across the north, clear of the trail's last marker */
+        { x: -0.60, z: -2.60, pause: 0 },                    /* across the north, clear of the trail's last marker */
         { x: -7.30, z: -3.40, pause: 0 },
         { x: -8.15, z: 0.30, pause: 5, look: [-11, 0.30] },  /* the broken proxies, west */
         { x: -7.40, z: 3.60, pause: 0 },
         { x: 0.80, z: 6.00, pause: 5, look: [1.90, 7.30] },  /* by the evidence trail, inside its curve */
         { x: -3.10, z: 2.60, pause: 0 },                     /* homeward, around the capsule's west side */
         { x: -2.90, z: -0.90, pause: 0 },
-        { x: 0.30, z: -3.00, pause: 0 },
+        { x: 0.30, z: -3.80, pause: 0 },
         { x: 3.20, z: -0.70, pause: 0 }
       ];
       /* flatten the route into a looping timeline of pauses and legs */
@@ -1777,6 +1785,12 @@
         var hit = pickAt(cx, cy);
         if (!hit) return;
         if (hit.userData.isPushBench) { runPush("capsule"); return; }
+        if (hit.userData.isStationBtn) {
+          selectDetail(hit.userData.detail, hit);
+          setSelectedStation(hit.userData.stationName);
+          runPush("station");
+          return;
+        }
         selectDetail(hit.userData.detail, hit);
         if (hit.userData.stationName) setSelectedStation(hit.userData.stationName);
       }
@@ -1990,6 +2004,11 @@
           if (!pick) return;
           if (pick.pad) { teleportToPad(pick.pad); return; }
           if (pick.obj.userData.isPushBench) runPush("capsule");
+          else if (pick.obj.userData.isStationBtn) {
+            selectDetail(pick.obj.userData.detail, pick.obj);
+            setSelectedStation(pick.obj.userData.stationName);
+            runPush("station");
+          }
           else selectDetail(pick.obj.userData.detail, pick.obj);
         });
         rig.add(c);
