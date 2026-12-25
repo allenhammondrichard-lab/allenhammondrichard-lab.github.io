@@ -963,6 +963,89 @@
         responseRings.push(rring);
       }
 
+      /* --- the in-world push readout ---
+         One brass-framed plate, shared by every bench. When a push is
+         registered, the plate appears at that bench carrying the same
+         result the detail panel shows — its headline result lines and
+         its lesson line, taken from the very detail object selectDetail
+         was given, never re-worded here. Selecting anything else hides
+         it, matching the room's selection behaviour; a push at another
+         bench moves it there with that bench's own result. */
+      var pushReadout = new THREE.Group();
+      var prFrame = box(2.09, 1.38, 0.05, std(0x232f3d, 0.5, 0.6));
+      pushReadout.add(prFrame);
+      var prFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.0, 1.29),
+        new THREE.MeshBasicMaterial({ toneMapped: false })
+      );
+      prFace.position.z = 0.031;
+      pushReadout.add(prFace);
+      pushReadout.visible = false;
+      scene.add(pushReadout);
+
+      function pushPlateTexture(title, headline, lesson) {
+        return makeTexture(1024, 660, function (ctx, w, h) {
+          var g = ctx.createLinearGradient(0, 0, 0, h);
+          g.addColorStop(0, "#16202e"); g.addColorStop(1, "#0d141d");
+          ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+          ctx.strokeStyle = "rgba(201,168,106,0.55)"; ctx.lineWidth = 3;
+          ctx.strokeRect(16, 16, w - 32, h - 32);
+          ctx.strokeStyle = "rgba(201,168,106,0.18)"; ctx.lineWidth = 1;
+          ctx.strokeRect(26, 26, w - 52, h - 52);
+          ctx.fillStyle = "#f0ead9";
+          ctx.font = "600 " + (title.length > 26 ? 46 : 52) + "px Georgia, 'Times New Roman', serif";
+          ctx.fillText(title, 56, 96);
+          ctx.strokeStyle = "rgba(201,168,106,0.35)"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(56, 128); ctx.lineTo(w - 56, 128); ctx.stroke();
+          /* headline result lines — set larger than the wall panels'
+             body text so the result reads at VR distance */
+          ctx.fillStyle = "#ccd6e0";
+          ctx.font = "400 40px 'Avenir Next', 'Segoe UI', sans-serif";
+          var y = 182;
+          headline.split("\n").forEach(function (line) {
+            y = wrapText(ctx, line, 56, y, w - 112, 50);
+          });
+          if (lesson) {
+            ctx.strokeStyle = "rgba(201,168,106,0.35)"; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(56, y + 8); ctx.lineTo(w - 56, y + 8); ctx.stroke();
+            ctx.fillStyle = "#e3d3ab";
+            ctx.font = "italic 400 36px Georgia, 'Times New Roman', serif";
+            wrapText(ctx, lesson, 56, y + 56, w - 112, 46, 3);
+          }
+        });
+      }
+      /* The headline result lines of a push detail, complete sentences
+         exactly as the detail panel carries them: the body's first two
+         paragraphs — or, when the first paragraph only introduces a
+         list (it ends with a colon, as the capsule's does), the list
+         itself, whose lines are the resulting values. */
+      function pushHeadline(body) {
+        var paras = String(body || "").split(/\n\s*\n/);
+        if (paras.length > 1 && /:\s*$/.test(paras[0])) return paras[1];
+        return paras.slice(0, 2).join("\n");
+      }
+      function showPushReadout(detail, anchorGroup, atCapsuleBench) {
+        var old = prFace.material.map;
+        prFace.material.map = pushPlateTexture(detail.title, pushHeadline(detail.body), detail.note || "");
+        prFace.material.needsUpdate = true;
+        if (old) old.dispose();
+        if (atCapsuleBench) {
+          /* above the push bench, facing the door-side visitor: clear
+             of the bench and its label below, and of the capsule pad */
+          pushReadout.position.set(pushBench.position.x, 2.05, pushBench.position.z + 0.17);
+          pushReadout.rotation.set(0, 0, 0);
+        } else if (anchorGroup) {
+          /* above the station's own panel, in the station's own facing,
+             so it reads from the bench and clears the panel below it;
+             high above Diana's east lane and every floor pad */
+          anchorGroup.updateMatrixWorld();
+          pushReadout.position.copy(anchorGroup.localToWorld(new THREE.Vector3(0, 3.07, -0.12)));
+          pushReadout.quaternion.copy(anchorGroup.quaternion);
+        }
+        pushReadout.visible = true;
+      }
+      function hidePushReadout() { pushReadout.visible = false; }
+
       registerClickable(capsuleGroup, {
         title: "The capsule",
         tag: "PROXY",
@@ -1653,6 +1736,10 @@
       scene.add(selSprite);
 
       function selectDetail(d, anchorObj) {
+        /* the in-world push readout belongs to the push that raised it:
+           selecting anything else takes it down, as the detail panel's
+           own content is replaced */
+        if (!/^Push registered/.test(d.title || "")) hidePushReadout();
         dTitle.textContent = d.title;
         dTag.textContent = d.tag || "";
         dTag.style.display = d.tag ? "" : "none";
@@ -1895,12 +1982,14 @@
           });
           if (!pushAnim.reported && t > 0.25) {
             pushAnim.reported = true;
-            selectDetail({
+            var capsulePushDetail = {
               title: "Push registered — the capsule",
               tag: "PROXY",
               body: "The model was pushed, and the model answered:\n\nSpread — the response rings cross the inner survey ring and reach toward the second before fading.\nReturn — the capsule settles back onto its centre line; nothing stays displaced.\nDuration — the whole answer takes 2.8 seconds of emulator time.\n\nThese are this emulator's numbers, from this run, about a model. The InterventionResponse leg of the ledger is where the real programme keeps its own.",
               note: "Does not prove the system noticed being pushed. It proves the model responds — nothing warmer than that."
-            }, capsuleGroup);
+            };
+            selectDetail(capsulePushDetail, capsuleGroup);
+            showPushReadout(capsulePushDetail, pushBench, true);
           }
         } else if (pushAnim.station) {
           var st = pushAnim.station;
@@ -1918,14 +2007,16 @@
           }
           if (!pushAnim.reported && t > 0.2) {
             pushAnim.reported = true;
-            selectDetail({
+            var stationPushDetail = {
               title: "Push registered — " + st.name,
               tag: "PROXY",
               body: spread === 0
                 ? "The emulator pushed, and the ring did not move — spread 0.\n\nThat is the station's whole lesson, performed: the needles keep their shared rhythm and answer nothing, because nothing connects them. Observationally rich. Causally silent."
                 : "The emulator pushed, and the response spread across the bench before dying out — return complete, nothing left displaced.\n\nThis is the emulator performing the station's shape — the recorded results stay on the station's own panel, where they belong.",
               note: "Lesson — " + st.lesson
-            }, st.group);
+            };
+            selectDetail(stationPushDetail, st.group);
+            showPushReadout(stationPushDetail, st.group, false);
           }
         }
         if (t >= 1) {
