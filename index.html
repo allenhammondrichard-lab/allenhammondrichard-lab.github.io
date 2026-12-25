@@ -607,7 +607,7 @@
       }
       function std(color, rough, metal, extra) {
         var m = new THREE.MeshStandardMaterial({ color: color, roughness: rough, metalness: metal });
-        if (extra) for (var k in extra) m[k] = extra[k];
+        if (extra) m.setValues(extra);
         return m;
       }
       function box(w, h, d, mat) {
