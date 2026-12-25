@@ -1017,7 +1017,7 @@
       (function () {
         var a = 45.75 * Math.PI / 180, R = 10.62;
         var gap = new THREE.Group();
-        var fm = std(0x39485a, 0.45, 0.7);
+        var fm = std(COL.brass, 0.35, 0.8);
         var fw = 0.53, fh = 1.42, t = 0.05;
         [[0, fh / 2, fw, t], [0, -fh / 2, fw, t], [-fw / 2, 0, t, fh], [fw / 2, 0, t, fh]].forEach(function (e) {
           var edge = box(e[2], e[3], 0.04, fm);
@@ -1184,6 +1184,22 @@
         var sbtn = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, 0.05, 18), std(COL.brass, 0.3, 0.85, { emissive: 0xc9a86a, emissiveIntensity: 0.25 }));
         sbtn.position.set(0.55, 0.53, 0.22);
         grp.add(sbtn);
+        /* hit target — a wide invisible disc centred on the button, the
+           same trick as the teleport pads' hit discs. The visible button
+           is only 7 cm across, so raycasting it alone made station pushes
+           miss with a mouse or a VR laser. The disc is what the ray is
+           tested against; it draws nothing. Parented to sbtn itself, so
+           a hit on the disc walks up to sbtn and resolves to exactly the
+           same clickable — the isStationBtn branch (selectDetail,
+           setSelectedStation, runPush("station")) — as a hit on the
+           brass button. */
+        var sbtnHit = new THREE.Mesh(
+          new THREE.CircleGeometry(0.30, 24),
+          new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true })
+        );
+        sbtnHit.rotation.x = -Math.PI / 2;
+        sbtnHit.position.set(0, 0, 0);
+        sbtn.add(sbtnHit);
 
         /* response ring lying on the bench top */
         var sring = new THREE.Mesh(
