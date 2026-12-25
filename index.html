@@ -215,6 +215,17 @@
         color: #dcc9a0;
       }
       #dNote:empty { display: none; }
+      #dPlain {
+        margin: 12px 0 0;
+        padding-top: 10px;
+        border-top: 1px solid rgba(201, 168, 106, 0.25);
+        font-size: 13.5px;
+        line-height: 1.55;
+        color: #d7dde5;
+      }
+      #dPlain:empty { display: none; }
+      #dPlain .plain-head { color: var(--brass); font-weight: 700; }
+      #detail.collapsed #dPlain { display: none; }
       /* ---------- control bar ---------- */
       #controls {
         position: fixed;
@@ -356,6 +367,7 @@
       </div>
       <p id="dBody"></p>
       <p id="dNote"></p>
+      <p id="dPlain"></p>
       <p id="snapshotNote">Static snapshot of the record as of 2026-12-24 — live corpus binding not verified.</p>
     </aside>
 
@@ -510,9 +522,12 @@
         t.anisotropy = 4;
         return t;
       }
-      /* A wall panel: title, state tag, what it does, what it does not prove. */
+      /* A wall panel: title, state tag, what it does, what it does not prove.
+         A panel carrying a plain-words translation of its numbers grows
+         taller by the block's own height; everything above and below the
+         block is drawn exactly as before. */
       function panelTexture(o) {
-        return makeTexture(1024, 620, function (ctx, w, h) {
+        return makeTexture(1024, o.plain ? 940 : 620, function (ctx, w, h) {
           var g = ctx.createLinearGradient(0, 0, 0, h);
           g.addColorStop(0, "#16202e"); g.addColorStop(1, "#0d141d");
           ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
@@ -537,7 +552,16 @@
           /* body */
           ctx.fillStyle = "#ccd6e0";
           ctx.font = "400 39px/1.5 'Avenir Next', 'Segoe UI', sans-serif";
-          wrapText(ctx, o.body || "", 56, o.tag ? 238 : 190, w - 112, 56, 5);
+          var bodyEnd = wrapText(ctx, o.body || "", 56, o.tag ? 238 : 190, w - 112, 56, 5);
+          /* the plain-words block — the panel's numbers, translated */
+          if (o.plain) {
+            ctx.fillStyle = "#c9a86a";
+            ctx.font = "700 30px 'Avenir Next', 'Segoe UI', sans-serif";
+            ctx.fillText("In plain words —", 56, bodyEnd + 46);
+            ctx.fillStyle = "#d7dde5";
+            ctx.font = "400 34px 'Avenir Next', 'Segoe UI', sans-serif";
+            wrapText(ctx, o.plain, 56, bodyEnd + 94, w - 112, 46, 5);
+          }
           /* the honest line */
           if (o.note) {
             ctx.strokeStyle = "rgba(201,168,106,0.35)"; ctx.lineWidth = 2;
@@ -617,10 +641,11 @@
       }
       function panelMesh(o, w, h) {
         var grp = new THREE.Group();
-        var frame = box(w + 0.09, h + 0.09, 0.05, std(0x232f3d, 0.5, 0.6));
+        var hh = o.plain ? h * 940 / 620 : h;
+        var frame = box(w + 0.09, hh + 0.09, 0.05, std(0x232f3d, 0.5, 0.6));
         grp.add(frame);
         var face = new THREE.Mesh(
-          new THREE.PlaneGeometry(w, h),
+          new THREE.PlaneGeometry(w, hh),
           new THREE.MeshBasicMaterial({ map: panelTexture(o), toneMapped: false })
         );
         face.position.z = 0.031;
@@ -968,9 +993,11 @@
          registered, the plate appears at that bench carrying the same
          result the detail panel shows — its headline result lines and
          its lesson line, taken from the very detail object selectDetail
-         was given, never re-worded here. Selecting anything else hides
-         it, matching the room's selection behaviour; a push at another
-         bench moves it there with that bench's own result. */
+         was given, never re-worded here. Selecting anything else moves
+         the same plate to that object, carrying that object's own
+         detail (the general selection readout, below); a push at
+         another bench moves it there with that bench's own result, and
+         a push always takes precedence over a selection. */
       var pushReadout = new THREE.Group();
       var prFrame = box(2.09, 1.38, 0.05, std(0x232f3d, 0.5, 0.6));
       pushReadout.add(prFrame);
@@ -1025,6 +1052,10 @@
         return paras.slice(0, 2).join("\n");
       }
       function showPushReadout(detail, anchorGroup, atCapsuleBench) {
+        /* the push plate is exactly the plate as built — first undo
+           any taller sizing the selection readout left on the frame */
+        prFace.scale.set(1, 1, 1);
+        prFrame.scale.set(1, 1, 1);
         var old = prFace.material.map;
         prFace.material.map = pushPlateTexture(detail.title, pushHeadline(detail.body), detail.note || "");
         prFace.material.needsUpdate = true;
@@ -1045,6 +1076,157 @@
         pushReadout.visible = true;
       }
       function hidePushReadout() { pushReadout.visible = false; }
+
+      /* --- the general selection readout ---
+         The same shared plate, generalised. Selecting any selectable
+         object raises the plate at that object carrying that object's
+         own detail — the same title, body and note/lesson lines the
+         detail panel shows, taken from the detail object itself, never
+         re-worded, never cut mid-sentence. The plate keeps the push
+         plate's width and type sizes and simply grows taller until the
+         full body fits. A push still takes precedence: its result
+         replaces whatever the plate was carrying, at its own bench,
+         exactly as before. Placement is per object — at or above the
+         object, facing the room centre or the visitor's likely
+         standpoint, clear of Diana's round and the floor pads. */
+      var drawerGroup = null; /* set by the label-failure drawer, below */
+
+      function drawSelectionPlate(ctx, w, h, title, body, noteText, plainText) {
+        var g = ctx.createLinearGradient(0, 0, 0, h);
+        g.addColorStop(0, "#16202e"); g.addColorStop(1, "#0d141d");
+        ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = "rgba(201,168,106,0.55)"; ctx.lineWidth = 3;
+        ctx.strokeRect(16, 16, w - 32, h - 32);
+        ctx.strokeStyle = "rgba(201,168,106,0.18)"; ctx.lineWidth = 1;
+        ctx.strokeRect(26, 26, w - 52, h - 52);
+        var maxW = w - 112;
+        var titleSize = 52;
+        ctx.font = "600 " + titleSize + "px Georgia, 'Times New Roman', serif";
+        while (ctx.measureText(title).width > maxW && titleSize > 34) {
+          titleSize -= 4;
+          ctx.font = "600 " + titleSize + "px Georgia, 'Times New Roman', serif";
+        }
+        ctx.fillStyle = "#f0ead9";
+        ctx.fillText(title, 56, 96);
+        ctx.strokeStyle = "rgba(201,168,106,0.35)"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(56, 128); ctx.lineTo(w - 56, 128); ctx.stroke();
+        ctx.fillStyle = "#ccd6e0";
+        ctx.font = "400 40px 'Avenir Next', 'Segoe UI', sans-serif";
+        var y = 182, lastBase = 130;
+        String(body || "").split("\n").forEach(function (seg) {
+          if (!seg) { y += 26; return; }
+          y = wrapText(ctx, seg, 56, y, maxW, 52);
+          lastBase = y - 52;
+        });
+        if (noteText) {
+          ctx.strokeStyle = "rgba(201,168,106,0.35)"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(56, y + 10); ctx.lineTo(w - 56, y + 10); ctx.stroke();
+          ctx.fillStyle = "#e3d3ab";
+          ctx.font = "italic 400 36px Georgia, 'Times New Roman', serif";
+          y = wrapText(ctx, noteText, 56, y + 58, maxW, 46);
+          lastBase = y - 46;
+        }
+        /* the plain-words block — the plate's final block, set apart:
+           the object's numbers in plain language, additions only */
+        if (plainText) {
+          ctx.strokeStyle = "rgba(201,168,106,0.35)"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(56, y + 10); ctx.lineTo(w - 56, y + 10); ctx.stroke();
+          ctx.fillStyle = "#c9a86a";
+          ctx.font = "700 32px 'Avenir Next', 'Segoe UI', sans-serif";
+          ctx.fillText("In plain words —", 56, y + 58);
+          ctx.fillStyle = "#d7dde5";
+          ctx.font = "400 36px 'Avenir Next', 'Segoe UI', sans-serif";
+          y = wrapText(ctx, plainText, 56, y + 106, maxW, 46);
+          lastBase = y - 46;
+        }
+        return lastBase + 58;
+      }
+      function selectionPlateTexture(d) {
+        /* the note line exactly as the detail panel prints it:
+           fragments ("that …") take the prefix; full sentences stand */
+        var noteText = d.note || "";
+        if (/^that\s/i.test(noteText)) noteText = "Does not prove — " + noteText;
+        var plainText = d.plain || "";
+        /* lay the plate out once on a scratch canvas to learn how tall
+           it must be, then draw it for real at exactly that height */
+        var scratch = document.createElement("canvas");
+        scratch.width = 1024; scratch.height = 1800;
+        var need = drawSelectionPlate(scratch.getContext("2d"), 1024, 1800, d.title || "", d.body || "", noteText, plainText);
+        var Hpx = Math.max(320, Math.ceil(need));
+        var tex = makeTexture(1024, Hpx, function (ctx, w, h) {
+          drawSelectionPlate(ctx, w, h, d.title || "", d.body || "", noteText, plainText);
+        });
+        return { tex: tex, faceH: Hpx * 2.0 / 1024 };
+      }
+      function showSelectionReadout(d, anchorObj) {
+        if (!anchorObj) { hidePushReadout(); return; }
+        var built = selectionPlateTexture(d);
+        var old = prFace.material.map;
+        prFace.material.map = built.tex;
+        prFace.material.needsUpdate = true;
+        if (old) old.dispose();
+        var H = built.faceH;
+        prFace.scale.set(1, H / 1.29, 1);
+        prFrame.scale.set(1, (H + 0.09) / 1.38, 1);
+        var wp = new THREE.Vector3();
+        anchorObj.getWorldPosition(wp);
+        var stName = anchorObj.userData.stationName || d.station;
+        if (anchorObj === capsuleGroup) {
+          /* above the capsule, facing the door-side visitor */
+          pushReadout.position.set(wp.x, 2.55 + H / 2, wp.z);
+          pushReadout.rotation.set(0, 0, 0);
+        } else if (anchorObj === pushBench) {
+          pushReadout.position.set(pushBench.position.x, 1.35 + H / 2, pushBench.position.z + 0.17);
+          pushReadout.rotation.set(0, 0, 0);
+        } else if (anchorObj === bridgeGroup) {
+          /* just inside the room from the span, over the floor — the
+             span itself stays empty, as it must */
+          pushReadout.position.set(0, 0.30 + H / 2, -7.15);
+          pushReadout.rotation.set(0, 0, 0);
+        } else if (stName && stationByName[stName]) {
+          /* above the station's own panel, in the station's own
+             facing — the push plate's station placement, grown from
+             the panel's top edge by the plate's own height */
+          var sg = stationByName[stName].group;
+          sg.updateMatrixWorld();
+          pushReadout.position.copy(sg.localToWorld(new THREE.Vector3(0, 2.45 + H / 2, -0.12)));
+          pushReadout.quaternion.copy(sg.quaternion);
+        } else if (trailMarkers.some(function (m) { return m.group === anchorObj; })) {
+          /* above the stone, stepped toward the room centre, high
+             enough to clear Diana's round as she passes the trail */
+          var rl = Math.hypot(wp.x, wp.z) || 1;
+          pushReadout.position.set(wp.x - wp.x / rl * 0.55, 1.90 + H / 2, wp.z - wp.z / rl * 0.55);
+          pushReadout.rotation.set(0, Math.atan2(-wp.x, -wp.z), 0);
+        } else if (anchorObj === comparator) {
+          /* above the comparator's bars and title, in its own facing */
+          pushReadout.position.set(wp.x, 2.50 + H / 2, wp.z);
+          anchorObj.getWorldQuaternion(pushReadout.quaternion);
+        } else if (anchorObj === diana) {
+          /* above her head where she stands when selected — the plate
+             stays at that spot; it does not follow her round */
+          var rl2 = Math.hypot(wp.x, wp.z) || 1;
+          pushReadout.position.set(wp.x - wp.x / rl2 * 0.30, 1.95 + H / 2, wp.z - wp.z / rl2 * 0.30);
+          pushReadout.rotation.set(0, Math.atan2(-wp.x, -wp.z), 0);
+        } else if (drawerGroup && anchorObj === drawerGroup) {
+          /* above the drawer, in its own facing toward the room */
+          anchorObj.updateMatrixWorld();
+          pushReadout.position.copy(anchorObj.localToWorld(new THREE.Vector3(0, 0.95 + H / 2, 0.10)));
+          anchorObj.getWorldQuaternion(pushReadout.quaternion);
+        } else {
+          /* the wall panels, the kept-apart frame, the plaques and
+             the snapshot notices: the plate floats in front of the
+             object, centred on it, in the object's own facing */
+          var bc = new THREE.Box3().setFromObject(anchorObj).getCenter(new THREE.Vector3());
+          var fq = new THREE.Quaternion();
+          anchorObj.getWorldQuaternion(fq);
+          var fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(fq);
+          fwd.y = 0;
+          if (fwd.lengthSq() < 0.001) fwd.set(0, 0, 1); else fwd.normalize();
+          pushReadout.position.set(bc.x + fwd.x * 0.85, Math.max(bc.y, H / 2 + 0.06), bc.z + fwd.z * 0.85);
+          pushReadout.quaternion.copy(fq);
+        }
+        pushReadout.visible = true;
+      }
 
       registerClickable(capsuleGroup, {
         title: "The capsule",
@@ -1087,6 +1269,9 @@
       ];
       /* angles in degrees along the north arc; note the empty slot before Synchrony */
       var LEDGER_ANGLES = [-50, -37.5, -25, -12.5, 0, 12.5, 25, 37.5, 54];
+      /* every leg's selection plate carries the same plain-words block:
+         one leg of nine, never summed */
+      var LEDGER_PLAIN = "One leg of nine, standing on its own. The legs are different kinds of evidence and are never added into a total or a consciousness score.";
       LEDGER.forEach(function (leg, i) {
         var a = LEDGER_ANGLES[i] * Math.PI / 180;
         var R = 10.62;
@@ -1094,7 +1279,7 @@
         p.position.set(Math.sin(a) * R, 2.2, -Math.cos(a) * R);
         p.lookAt(0, 2.0, 0);
         scene.add(p);
-        registerClickable(p, { title: leg.title, tag: leg.tag, body: leg.body, note: leg.note });
+        registerClickable(p, { title: leg.title, tag: leg.tag, body: leg.body, note: leg.note, plain: LEDGER_PLAIN });
       });
       /* the kept-apart gap: an empty frame where no panel hangs */
       (function () {
@@ -1170,18 +1355,22 @@
       var STATIONS = [
         { name: "Battery", kind: "battery",
           body: "Two cells keeping near-perfect time together.\n\nObservational integration: 0.991\nIntervention spread: 0\nTOY / PARTLY ANALYTIC",
+          plain: "Moves together almost perfectly, on a scale of 0 to 1. Push one part and nothing reaches the other — that is spread 0. Looks unified; is not coupled.",
           lesson: "Correlation is not coupling.",
           tag: "MEASURED", spread: 0, toy: true },
         { name: "Thermostat", kind: "thermostat",
           body: "A small, honest loop that keeps a room at temperature.\n\nFrozen gates passed: 4 of 5",
+          plain: "Passed 4 of 5 machinery checks — and it is still a thermostat. Small feedback loops can flatter the tests. Gates passed is not a consciousness score.",
           lesson: "Small loops can flatter.",
           tag: "MEASURED", spread: 0.5 },
         { name: "Common Driver", kind: "driver",
           body: "Two needles moved by one hidden hand. The needles never touch.\n\nObservational integration: 0.970\nIntervention spread: exactly 0\nTOY / PARTLY ANALYTIC",
+          plain: "Moves together because one hidden driver moves them all. Push one part directly and nothing travels — spread 0. A common cause wearing the mask of coupling.",
           lesson: "A common cause wears the mask of coupling.",
           tag: "MEASURED", spread: 0, toy: true },
         { name: "Waking-like", kind: "dome",
           body: "The reference regime the frozen gates were tuned beside.\n\nRecorded value: 0.552",
+          plain: "Moves together moderately, on a scale of 0 to 1 — a lower number than Battery, yet the truly coupled case passed the machinery gates. A lower number can be the more connected system; one number cannot rank these.",
           lesson: "The comparison case — nothing more.",
           tag: "PROXY", spread: 1.1 },
         { name: "Seizure-like", kind: "spikes",
@@ -1296,7 +1485,7 @@
         st.ring = sring; st.group = grp;
 
         /* label panel above the bench */
-        var lab = panelMesh({ title: st.name, tag: st.tag, body: st.body, note: st.lesson, noteLabel: "THE LESSON" }, 1.7, 1.03);
+        var lab = panelMesh({ title: st.name, tag: st.tag, body: st.body, note: st.lesson, noteLabel: "THE LESSON", plain: st.plain }, 1.7, 1.03);
         lab.position.set(0, 1.78, -0.1);
         grp.add(lab);
 
@@ -1305,6 +1494,7 @@
           tag: st.tag,
           body: (st.toy ? "TOY / PARTLY ANALYTIC\n\n" : "") + st.body + "\n\nTap Push at this station to run the emulator's own intervention on it.",
           note: "Lesson — " + st.lesson,
+          plain: st.plain,
           station: st.name
         });
         grp.userData.stationName = st.name;
@@ -1323,6 +1513,7 @@
          ================================================================ */
       (function () {
         var drawer = new THREE.Group();
+        drawerGroup = drawer;
         drawer.position.set(8.75, 0, 0.5);
         drawer.lookAt(0, 0, 0.5);
         scene.add(drawer);
@@ -1333,7 +1524,7 @@
         drawerTrim.position.y = 0.378;
         drawer.add(drawerTrim);
         /* the drawer front, proud of the carcass, facing the room */
-        var frontTex = makeTexture(1600, 192, function (ctx, w, h) {
+        var frontTex = makeTexture(1600, 288, function (ctx, w, h) {
           var g = ctx.createLinearGradient(0, 0, 0, h);
           g.addColorStop(0, "#1a2635"); g.addColorStop(1, "#101823");
           ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
@@ -1341,24 +1532,33 @@
           ctx.strokeRect(10, 10, w - 20, h - 20);
           ctx.textAlign = "center"; ctx.textBaseline = "middle";
           ctx.fillStyle = "#e9e4d8";
-          ctx.font = "600 56px Georgia, 'Times New Roman', serif";
-          ctx.fillText("seizure_like", w / 2, 52);
+          ctx.font = "600 54px Georgia, 'Times New Roman', serif";
+          ctx.fillText("seizure_like", w / 2, 48);
           ctx.fillStyle = "#ccd6e0";
-          ctx.font = "400 42px 'Avenir Next', 'Segoe UI', sans-serif";
-          ctx.fillText("integration 0.230 · differentiation 0.871", w / 2, 116);
+          ctx.font = "400 40px 'Avenir Next', 'Segoe UI', sans-serif";
+          ctx.fillText("integration 0.230 · differentiation 0.871", w / 2, 102);
           ctx.fillStyle = "#c4b2ec";
-          ctx.font = "italic 400 38px Georgia, 'Times New Roman', serif";
-          ctx.fillText("a label is not a regime", w / 2, 162);
+          ctx.font = "italic 400 36px Georgia, 'Times New Roman', serif";
+          ctx.fillText("a label is not a regime", w / 2, 148);
+          /* the drawer's numbers in plain words, on the front itself */
+          ctx.strokeStyle = "rgba(201,168,106,0.35)"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(60, 174); ctx.lineTo(w - 60, 174); ctx.stroke();
+          ctx.fillStyle = "#c9a86a";
+          ctx.font = "700 29px 'Avenir Next', 'Segoe UI', sans-serif";
+          ctx.fillText("In plain words —", w / 2, 202);
+          ctx.fillStyle = "#d7dde5";
+          ctx.font = "400 30px 'Avenir Next', 'Segoe UI', sans-serif";
+          wrapText(ctx, "Integration 0.230 — the parts move together weakly. Differentiation 0.871 — their patterns stay highly distinct. The name promised a regime the numbers did not produce.", w / 2, 238, w - 120, 34, 2);
         });
         var front = new THREE.Mesh(
-          new THREE.PlaneGeometry(3.0, 0.36),
+          new THREE.PlaneGeometry(3.0, 0.54),
           new THREE.MeshBasicMaterial({ map: frontTex, toneMapped: false })
         );
-        front.position.set(0, 0.18, 0.41);
+        front.position.set(0, 0.27, 0.435);
         drawer.add(front);
         [-1.32, 1.32].forEach(function (x) {
           var knob = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 10), std(COL.brass, 0.3, 0.85, { emissive: 0xc9a86a, emissiveIntensity: 0.25 }));
-          knob.position.set(x, 0.18, 0.43);
+          knob.position.set(x, 0.18, 0.46);
           drawer.add(knob);
         });
         var drawerLabel = textSprite("seizure_like — the label-failure drawer", { size: 40, scale: 0.0024, color: "#c4b2ec" });
@@ -1368,7 +1568,8 @@
           title: "The label-failure drawer — seizure_like",
           tag: "RECORDED",
           body: "Filed beneath the hard-case stations, in a drawer — because a failed label is kept, not displayed.\n\nseizure_like\nIntegration: 0.230\nDifferentiation: 0.871\n\nThis is not displayed as a seizure. It is displayed as a warning: naming a simulation after a brain state earns nothing. A label is not a regime.\n\nThe name was given to a simulation; the regime the name describes was not produced. The drawer keeps the name and the numbers side by side, so neither can borrow the other's authority — and the lesson stays where the hard cases can reach it.",
-          note: "that naming a simulation after a brain state earns it any of that state's properties."
+          note: "that naming a simulation after a brain state earns it any of that state's properties.",
+          plain: "Integration 0.230 — the parts move together weakly. Differentiation 0.871 — their patterns stay highly distinct. The name promised a regime the numbers did not produce."
         });
       })();
 
@@ -1379,6 +1580,7 @@
       var WEST = [
         { title: "The CCI swing", tag: "NOT_IDENTIFIABLE",
           body: "CCI moved 0.033 → 0.717 — a 21.96× change — when only the non-identifiable inputs changed. Nothing in the system moved. The dial did.",
+          plain: "The same system, unchanged. The score swung because unmeasurable assumptions changed underneath it. This number was chosen by its inputs, not measured.",
           note: "that much of the number was chosen, not measured." },
         { title: "Sleep-EDF, reversed", tag: "PROXY",
           body: "The cross-prediction proxy held in one direction and reversed in deep sleep. It is left on this wall exactly as it fell.",
@@ -1392,7 +1594,7 @@
         p.position.set(-10.55, 2.15, -3.6 + i * 3.6);
         p.lookAt(0, 2.0, -3.6 + i * 3.6);
         scene.add(p);
-        registerClickable(p, { title: w.title, tag: w.tag, body: w.body, note: w.note });
+        registerClickable(p, { title: w.title, tag: w.tag, body: w.body, note: w.note, plain: w.plain });
       });
       var westTitle = textSprite("broken proxies — kept on the wall on purpose", { size: 44, scale: 0.0034 });
       westTitle.position.set(-10.1, 3.5, 0);
@@ -1406,17 +1608,22 @@
         { label: "The charter", status: "RECORDED",
           body: "2026-09-04 — FieldMind begins. The Uncertainty Loop, F1–F7, locked before any data arrived: the questions were fixed while changing them was still free." },
         { label: "Battery", status: "MEASURED",
-          body: "The Battery hard case: observational integration 0.991 — nearly perfect togetherness — and an intervention spread of exactly 0. The first clean proof in the programme that correlation is not coupling." },
+          body: "The Battery hard case: observational integration 0.991 — nearly perfect togetherness — and an intervention spread of exactly 0. The first clean proof in the programme that correlation is not coupling.",
+          plain: "Moves together almost perfectly, on a scale of 0 to 1. Push one part and nothing reaches the other — that is spread 0. Looks unified; is not coupled." },
         { label: "Common Driver", status: "MEASURED",
-          body: "Observational 0.970, intervention spread exactly 0. One hidden hand, two obedient needles. Any measure that cannot tell this from coupling is measuring the hand's shadow." },
+          body: "Observational 0.970, intervention spread exactly 0. One hidden hand, two obedient needles. Any measure that cannot tell this from coupling is measuring the hand's shadow.",
+          plain: "Moves together because one hidden driver moves them all. Push one part directly and nothing travels — spread 0. A common cause wearing the mask of coupling." },
         { label: "Seizure-like", status: "MEASURED",
           body: "Passed 5 of 5 frozen gates while its parameters produced no hypersynchrony at all. A label is not a regime — the gates were kept, and the lesson was written on the west wall." },
         { label: "The CCI swing", status: "NOT_IDENTIFIABLE",
-          body: "CCI moved 0.033 → 0.717 (21.96×) when only non-identifiable inputs changed. That much of the number was chosen, not measured — so the number was retired to the west wall." },
+          body: "CCI moved 0.033 → 0.717 (21.96×) when only non-identifiable inputs changed. That much of the number was chosen, not measured — so the number was retired to the west wall.",
+          plain: "The same system, unchanged. The score swung because unmeasurable assumptions changed underneath it. This number was chosen by its inputs, not measured." },
         { label: "Rung 1 closes", status: "MEASURED",
-          body: "Capsule Path B, Rung 1: closed negative, −0.001 AUC. A clean no. The rung is not reopened, retuned, or quietly forgotten; it is a record, and the records after it stand on it." },
+          body: "Capsule Path B, Rung 1: closed negative, −0.001 AUC. A clean no. The rung is not reopened, retuned, or quietly forgotten; it is a record, and the records after it stand on it.",
+          plain: "The capsule measures scored one-thousandth below the rival method: no added predictive power. That fingerprint failed, and it was not retuned." },
         { label: "The coupling rung", status: "NOT_RUN",
-          body: "Preregistered and frozen: N=200, blind, success set at ≥5 points over both the unchallenged run and the rival. It has not run. This marker stays dim until it does." },
+          body: "Preregistered and frozen: N=200, blind, success set at ≥5 points over both the unchallenged run and the rival. It has not run. This marker stays dim until it does.",
+          plain: "A planned test, not a result: 200 tasks, and the coupled candidate must beat both rivals by at least 5 points, or this fingerprint closes." },
         { label: "The blueprint", status: "RECORDED",
           body: "2026-12-16 — the Capsule Chamber blueprint is registered: one circular room, a model of machinery at its centre, the ledger on its walls, and a gap left honestly empty. You are standing in its first build." }
       ];
@@ -1460,6 +1667,35 @@
           rim.material.opacity = 0.35;
           num.material.opacity = 0.5;
         }
+        /* the step's own headline on a small strip beside the stone,
+           lying flat on the floor on the far side from the room centre
+           so it reads from inside the room: the floor sequence tells
+           the programme's path at a glance, stone by stone. Headline
+           only, verbatim from the step data — the full step text
+           comes from the selection plate. The last stone's strip ends
+           the telling; the span beyond it stays empty. */
+        var stripGroup = new THREE.Group();
+        stripGroup.position.set(p[0], 0, p[1]);
+        stripGroup.rotation.y = Math.atan2(-p[0], -p[1]);
+        var stripTex = makeTexture(1024, 210, function (ctx, w, h) {
+          var sg2 = ctx.createLinearGradient(0, 0, 0, h);
+          sg2.addColorStop(0, "#141e2a"); sg2.addColorStop(1, "#0c1219");
+          ctx.fillStyle = sg2; ctx.fillRect(0, 0, w, h);
+          ctx.strokeStyle = "rgba(201,168,106,0.55)"; ctx.lineWidth = 4;
+          ctx.strokeRect(10, 10, w - 20, h - 20);
+          ctx.font = "600 84px Georgia, 'Times New Roman', serif";
+          ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillStyle = isDim ? "#7e8ea1" : "#e9e4d8";
+          ctx.fillText(STEPS[i].label, w / 2, h / 2 + 4);
+        });
+        var strip = new THREE.Mesh(
+          new THREE.PlaneGeometry(1.3, 1.3 * 210 / 1024),
+          new THREE.MeshBasicMaterial({ map: stripTex, toneMapped: false })
+        );
+        strip.rotation.x = -Math.PI / 2;
+        strip.position.set(0, 0.015, -0.68);
+        stripGroup.add(strip);
+        scene.add(stripGroup);
         scene.add(mk);
         trailMarkers.push({ group: mk, disc: disc, rim: rim, beam: beam, num: num, dim: isDim });
         registerClickable(mk, {
@@ -1467,6 +1703,7 @@
           tag: STEPS[i].status,
           body: STEPS[i].body,
           note: "A rendered trail is a representation, not evidence. The receipts live in the programme's record; this floor only points at them.",
+          plain: STEPS[i].plain,
           step: i
         });
       });
@@ -1699,6 +1936,86 @@
       entranceNotice.lookAt(0.5, 2.6, 10.5);
       scene.add(entranceNotice);
       registerClickable(entranceNotice, snapshotDetail);
+      /* the door orientation plate — permanent, in the same brass
+         idiom, standing across the door from the entrance plaque and
+         alongside the snapshot notice without touching either. Every
+         line on it is carried from words already standing in the
+         room: the masthead's own line, the capsule caption's honesty
+         in short form, the round through the room in the order it
+         wants to be read — centre, trail, east, west, north, and the
+         span that stays empty — and Diana's scripted round as the
+         thread that walks it. It does not call her a live guide; her
+         own panel's words say what she is. */
+      var doorPlate = (function () {
+        var tex = makeTexture(1280, 1664, function (ctx, w, h) {
+          var g = ctx.createLinearGradient(0, 0, 0, h);
+          g.addColorStop(0, "#16202e"); g.addColorStop(1, "#0d141d");
+          ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+          ctx.strokeStyle = "rgba(201,168,106,0.55)"; ctx.lineWidth = 4;
+          ctx.strokeRect(18, 18, w - 36, h - 36);
+          ctx.strokeStyle = "rgba(201,168,106,0.18)"; ctx.lineWidth = 2;
+          ctx.strokeRect(30, 30, w - 60, h - 60);
+          var maxW = w - 140;
+          ctx.fillStyle = "#f0ead9";
+          ctx.font = "600 64px Georgia, 'Times New Roman', serif";
+          ctx.fillText("Capsule Chamber 0", 70, 112);
+          ctx.strokeStyle = "rgba(201,168,106,0.35)"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(70, 152); ctx.lineTo(w - 70, 152); ctx.stroke();
+          ctx.fillStyle = "#d7dde5";
+          ctx.font = "400 46px 'Avenir Next', 'Segoe UI', sans-serif";
+          var y = wrapText(ctx, "A quiet room for one bounded model system — and for everything the record says it is not.", 70, 216, maxW, 58);
+          ctx.fillStyle = "#e3d3ab";
+          ctx.font = "italic 600 46px Georgia, 'Times New Roman', serif";
+          y = wrapText(ctx, "Model of machinery. Not a consciousness detector.", 70, y + 26, maxW, 58);
+          ctx.strokeStyle = "rgba(201,168,106,0.35)"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(70, y + 6); ctx.lineTo(w - 70, y + 6); ctx.stroke();
+          ctx.fillStyle = "#ccd6e0";
+          ctx.font = "400 46px 'Avenir Next', 'Segoe UI', sans-serif";
+          y += 64;
+          ["At its centre, a model of machinery.",
+           "Underfoot, the evidence trail.",
+           "East, the hard cases.",
+           "West, the broken proxies, kept visible on purpose.",
+           "On the north wall, the ledger-vector — nine legs, no total.",
+           "Ending at a span that stays empty."].forEach(function (line) {
+            y = wrapText(ctx, line, 70, y, maxW, 60);
+          });
+          ctx.strokeStyle = "rgba(201,168,106,0.35)"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(70, y + 6); ctx.lineTo(w - 70, y + 6); ctx.stroke();
+          ctx.fillStyle = "#e3d3ab";
+          ctx.font = "italic 400 42px Georgia, 'Times New Roman', serif";
+          y = wrapText(ctx, "Diana — the figure walks a scripted round of the chamber — animation, not a live presence.", 70, y + 64, maxW, 54);
+          /* the number key — how every scale in the room is read */
+          ctx.strokeStyle = "rgba(201,168,106,0.35)"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(70, y + 6); ctx.lineTo(w - 70, y + 6); ctx.stroke();
+          ctx.fillStyle = "#c9a86a";
+          ctx.font = "700 44px 'Avenir Next', 'Segoe UI', sans-serif";
+          y = wrapText(ctx, "How to read the numbers", 70, y + 64, maxW, 56);
+          ctx.fillStyle = "#ccd6e0";
+          ctx.font = "400 42px 'Avenir Next', 'Segoe UI', sans-serif";
+          ["Most scales here run 0 to 1.",
+           "Integration — how much the parts move together.",
+           "Spread — how much a push travels to other parts.",
+           "Spread 0 means nothing travels.",
+           "No number in this room is a consciousness score."].forEach(function (line) {
+            y = wrapText(ctx, line, 70, y, maxW, 54);
+          });
+        });
+        var grp = new THREE.Group();
+        var frame = box(2.59, 3.34, 0.05, std(0x232f3d, 0.5, 0.6));
+        grp.add(frame);
+        var face = new THREE.Mesh(
+          new THREE.PlaneGeometry(2.5, 3.25),
+          new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })
+        );
+        face.position.z = 0.031;
+        grp.add(face);
+        return grp;
+      })();
+      doorPlate.position.set(2.7, 1.73, 7.6);
+      doorPlate.lookAt(-0.5, 1.4, 10.5);
+      scene.add(doorPlate);
+      registerClickable(doorPlate, entranceDetail);
 
       /* ================================================================
          DETAIL PANEL + SELECTION
@@ -1707,6 +2024,7 @@
       var dTag = document.getElementById("dTag");
       var dBody = document.getElementById("dBody");
       var dNote = document.getElementById("dNote");
+      var dPlain = document.getElementById("dPlain");
 
       /* collapsible detail panel — starts folded on narrow screens so the
          room is visible; any deliberate selection unfolds it again */
@@ -1736,10 +2054,15 @@
       scene.add(selSprite);
 
       function selectDetail(d, anchorObj) {
-        /* the in-world push readout belongs to the push that raised it:
-           selecting anything else takes it down, as the detail panel's
-           own content is replaced */
-        if (!/^Push registered/.test(d.title || "")) hidePushReadout();
+        /* the in-world plate follows the selection, as the detail
+           panel's own content is replaced: a push detail leaves the
+           plate to the push code, which raises it with the result at
+           its bench; any other anchored selection raises the plate at
+           that object with that object's own detail; the anchorless
+           call the room loads with leaves the plate down */
+        if (/^Push registered/.test(d.title || "")) { /* the push raises its own plate */ }
+        else if (anchorObj) showSelectionReadout(d, anchorObj);
+        else hidePushReadout();
         dTitle.textContent = d.title;
         dTag.textContent = d.tag || "";
         dTag.style.display = d.tag ? "" : "none";
@@ -1748,6 +2071,15 @@
         var nn = d.note || "";
         /* fragments ("that …") take the prefix; full sentences stand as written */
         dNote.textContent = /^that\s/i.test(nn) ? "Does not prove — " + nn : nn;
+        /* the plain-words block closes the entry, when the object has one */
+        dPlain.innerHTML = "";
+        if (d.plain) {
+          var ph = document.createElement("span");
+          ph.className = "plain-head";
+          ph.textContent = "In plain words — ";
+          dPlain.appendChild(ph);
+          dPlain.appendChild(document.createTextNode(d.plain));
+        }
         if (anchorObj) {
           var p = new THREE.Vector3();
           anchorObj.getWorldPosition(p);
@@ -1930,7 +2262,8 @@
             title: "Trail step " + (stepIndex + 1) + " — " + STEPS[stepIndex].label,
             tag: STEPS[stepIndex].status,
             body: STEPS[stepIndex].body + (stepIndex > 0 ? "\n\nBehind you, " + stepIndex + " record" + (stepIndex === 1 ? "" : "s") + " in the capsule's spine now stand lit — the ones this step depends on. Records light for their dependents, not for themselves." : ""),
-            note: "A rendered trail is a representation, not evidence."
+            note: "A rendered trail is a representation, not evidence.",
+            plain: STEPS[stepIndex].plain
           }, trailMarkers[stepIndex].group);
         }
       }
