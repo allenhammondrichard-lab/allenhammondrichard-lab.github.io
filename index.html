@@ -391,6 +391,7 @@
         <span class="glabel">Intervene</span>
         <div class="row">
           <button type="button" id="pushBtn" class="accent">Push the capsule</button>
+          <button type="button" id="dianaBtn" aria-pressed="false">Hide Diana</button>
         </div>
       </div>
       <div class="group">
@@ -562,16 +563,21 @@
             ctx.font = "400 34px 'Avenir Next', 'Segoe UI', sans-serif";
             wrapText(ctx, o.plain, 56, bodyEnd + 94, w - 112, 46, 5);
           }
-          /* the honest line */
+          /* the honest line — a note that is already a full sentence
+             ("Does not prove …") carries no generic heading above it;
+             a fragment takes the heading that completes it */
           if (o.note) {
             ctx.strokeStyle = "rgba(201,168,106,0.35)"; ctx.lineWidth = 2;
             ctx.beginPath(); ctx.moveTo(56, h - 148); ctx.lineTo(w - 56, h - 148); ctx.stroke();
-            ctx.fillStyle = "#c9a86a";
-            ctx.font = "700 25px 'Avenir Next', 'Segoe UI', sans-serif";
-            ctx.fillText(o.noteLabel || "DOES NOT PROVE", 56, h - 106);
+            var noteHead = o.noteLabel || (/^does not prove/i.test(o.note) ? "" : "DOES NOT PROVE");
+            if (noteHead) {
+              ctx.fillStyle = "#c9a86a";
+              ctx.font = "700 25px 'Avenir Next', 'Segoe UI', sans-serif";
+              ctx.fillText(noteHead, 56, h - 106);
+            }
             ctx.fillStyle = "#e3d3ab";
             ctx.font = "italic 400 35px Georgia, 'Times New Roman', serif";
-            wrapText(ctx, o.note, 56, h - 58, w - 112, 44, 2);
+            wrapText(ctx, o.note, 56, noteHead ? h - 58 : h - 92, w - 112, 44, 2);
           }
         });
       }
@@ -620,6 +626,7 @@
       /* ---------------- shared registries ---------------- */
       var clickables = [];   // groups carrying userData.detail
       var pads = [];         // VR teleport pads
+      var blockers = [];     // opaque surfaces a ray must stop at (readout, benches)
       var pulses = [];       // { curve, mesh, speed, offset }
       var records = [];      // archive spine records inside the capsule
       var trailMarkers = [];
@@ -761,6 +768,7 @@
       bench.position.y = 0.21;
       bench.castShadow = true; bench.receiveShadow = true;
       centre.add(bench);
+      blockers.push(bench);
       var benchTrim = new THREE.Mesh(new THREE.TorusGeometry(1.72, 0.022, 8, 72), std(COL.brass, 0.35, 0.85));
       benchTrim.rotation.x = Math.PI / 2;
       benchTrim.position.y = 0.42;
@@ -823,7 +831,8 @@
       coreCap.position.y = 1.5;
       capsuleGroup.add(coreCap);
 
-      /* archive spine — records that light only when a later step stands on them */
+      /* archive spine — records that light in step order as the trail
+         advances: an ordinal history display, not a dependency claim */
       var spineRail = box(0.05, 1.15, 0.05, std(0x39485a, 0.4, 0.8));
       spineRail.position.set(0.24, 0.95, 0.10);
       capsuleGroup.add(spineRail);
@@ -931,7 +940,9 @@
       compPost.position.y = 0.39;
       comparator.add(compPost);
       var compBars = {};
-      [["prediction", 0x7fb6c9, 0.34, 0.68], ["incoming", COL.teal, 0.44, 0.47], ["residual", COL.rust, 0.68, 0.68]].forEach(function (b, i) {
+      /* the residual bar is derived, not declared: on the shared scale
+         it is exactly |incoming − prediction| = |0.44 − 0.34| = 0.10 */
+      [["prediction", 0x7fb6c9, 0.34, 0.68], ["incoming", COL.teal, 0.44, 0.47], ["residual", COL.rust, Math.abs(0.44 - 0.34), 0.68]].forEach(function (b, i) {
         var bar = box(0.115, 1, 0.115, std(b[1], 0.4, 0.3, { emissive: b[1], emissiveIntensity: b[0] === "residual" ? 0.28 : 0.08, transparent: true, opacity: 0.9 }));
         bar.scale.y = b[2];
         bar.position.set(-0.28 + i * 0.28, 0.81 + b[2] / 2, 0);
@@ -949,7 +960,7 @@
       registerClickable(comparator, {
         title: "Prediction · Incoming · Residual",
         tag: "PROXY",
-        body: "Three bars, kept apart on purpose.\n\nPrediction — what the model of the capsule expects next.\nIncoming — what actually arrives at the boundary.\nResidual — the difference. It is the tall bar, and it is the hero of this room: everything the programme has learned began as a residual somebody refused to round away.",
+        body: "Three bars, kept apart on purpose, all on one shared scale.\n\nPrediction — what the model of the capsule expects next: 0.34.\nIncoming — what actually arrives at the boundary: 0.44.\nResidual — the difference between the two: 0.44 − 0.34 = 0.10, derived from them and drawn at exactly that height. It is the short bar, and it is the hero of this room: everything the programme has learned began as a residual somebody refused to round away.",
         note: "Does not prove the system expects anything. A forecast is arithmetic; the residual is where the arithmetic admits it."
       });
 
@@ -966,13 +977,17 @@
       var pushLabel = textSprite("push", { size: 40, scale: 0.0024 });
       pushLabel.position.set(0, 1.12, 0);
       pushBench.add(pushLabel);
-      registerClickable(pushBench, {
+      var pushBenchDetail = {
         title: "The push bench",
-        tag: "MEASURED",
-        body: "One button. It pushes the capsule — in the model — and the room watches three things: how far the response spreads, whether the system returns, and how long the whole answer takes.\n\nUse the Push the capsule button below, or tap the brass button here.",
+        tag: "PROXY",
+        body: "One button. It runs a scripted demonstration: the capsule — in the model — is pushed, and the demonstration plays out three predetermined things: how far the response spreads, whether the system returns, and how long the whole answer takes. The outcomes are scripted, not measured during the run.\n\nTap the brass button itself to run the demonstration. Tapping the bench, its post or its label opens this explanation instead — the non-push route to the bench's detail.",
         note: "Does not prove that answering a push is answering at all. It proves the model responds — nothing warmer than that."
-      });
-      pushBench.userData.isPushBench = true;
+      };
+      registerClickable(pushBench, pushBenchDetail);
+      /* only the brass button itself is the push trigger; the rest of
+         the bench is a reading surface for the bench's detail */
+      registerClickable(pushButtonMesh, pushBenchDetail);
+      pushButtonMesh.userData.isPushBench = true;
 
       /* response rings for pushes, pooled */
       var responseRings = [];
@@ -1009,8 +1024,14 @@
       pushReadout.add(prFace);
       pushReadout.visible = false;
       scene.add(pushReadout);
+      /* the raised readout is an opaque surface the visitor is looking
+         at: a ray stops at it instead of activating whatever lies
+         behind. It blocks only while it is actually raised. */
+      prFrame.userData.readoutBlock = true;
+      prFace.userData.readoutBlock = true;
+      blockers.push(prFrame); blockers.push(prFace);
 
-      function pushPlateTexture(title, headline, lesson) {
+      function pushPlateTexture(title, headline, lesson, tag) {
         return makeTexture(1024, 660, function (ctx, w, h) {
           var g = ctx.createLinearGradient(0, 0, 0, h);
           g.addColorStop(0, "#16202e"); g.addColorStop(1, "#0d141d");
@@ -1019,16 +1040,27 @@
           ctx.strokeRect(16, 16, w - 32, h - 32);
           ctx.strokeStyle = "rgba(201,168,106,0.18)"; ctx.lineWidth = 1;
           ctx.strokeRect(26, 26, w - 52, h - 52);
+          /* the evidence-status tag, as on the desktop detail panel */
+          var titleY = 96, ruleY = 128, bodyY = 182;
+          if (tag) {
+            ctx.font = "700 30px 'Avenir Next', 'Segoe UI', sans-serif";
+            var tw3 = ctx.measureText(tag).width + 40;
+            ctx.fillStyle = TAG_COLORS[tag] || "#8fa3b8";
+            rr(ctx, 56, 38, tw3, 48, 24); ctx.fill();
+            ctx.fillStyle = "#0d1420";
+            ctx.fillText(tag, 76, 74);
+            titleY = 148; ruleY = 180; bodyY = 234;
+          }
           ctx.fillStyle = "#f0ead9";
           ctx.font = "600 " + (title.length > 26 ? 46 : 52) + "px Georgia, 'Times New Roman', serif";
-          ctx.fillText(title, 56, 96);
+          ctx.fillText(title, 56, titleY);
           ctx.strokeStyle = "rgba(201,168,106,0.35)"; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.moveTo(56, 128); ctx.lineTo(w - 56, 128); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(56, ruleY); ctx.lineTo(w - 56, ruleY); ctx.stroke();
           /* headline result lines — set larger than the wall panels'
              body text so the result reads at VR distance */
           ctx.fillStyle = "#ccd6e0";
           ctx.font = "400 40px 'Avenir Next', 'Segoe UI', sans-serif";
-          var y = 182;
+          var y = bodyY;
           headline.split("\n").forEach(function (line) {
             y = wrapText(ctx, line, 56, y, w - 112, 50);
           });
@@ -1051,13 +1083,27 @@
         if (paras.length > 1 && /:\s*$/.test(paras[0])) return paras[1];
         return paras.slice(0, 2).join("\n");
       }
+      /* a station label panel's actual framed top, from panelMesh's own
+         height relationship: a panel carrying a plain translation is
+         drawn at h × 940/620 and framed at that height + 0.09, centred
+         at the station label's y of 1.78. Readout bases are derived
+         from this top plus a margin — never from the untranslated
+         height the layout was first built against. */
+      function stationPanelTopY(st) {
+        var hh = st && st.plain ? 1.03 * 940 / 620 : 1.03;
+        return 1.78 + (hh + 0.09) / 2;
+      }
+      function stationForGroup(grp) {
+        for (var k in stationByName) if (stationByName[k].group === grp) return stationByName[k];
+        return null;
+      }
       function showPushReadout(detail, anchorGroup, atCapsuleBench) {
         /* the push plate is exactly the plate as built — first undo
            any taller sizing the selection readout left on the frame */
         prFace.scale.set(1, 1, 1);
         prFrame.scale.set(1, 1, 1);
         var old = prFace.material.map;
-        prFace.material.map = pushPlateTexture(detail.title, pushHeadline(detail.body), detail.note || "");
+        prFace.material.map = pushPlateTexture(detail.title, pushHeadline(detail.body), detail.note || "", detail.tag || "");
         prFace.material.needsUpdate = true;
         if (old) old.dispose();
         if (atCapsuleBench) {
@@ -1067,10 +1113,13 @@
           pushReadout.rotation.set(0, 0, 0);
         } else if (anchorGroup) {
           /* above the station's own panel, in the station's own facing,
-             so it reads from the bench and clears the panel below it;
+             so it reads from the bench and clears the panel below it —
+             its base is the panel's actual framed top plus a margin,
+             and half the plate's own framed height (1.38 / 2);
              high above Diana's east lane and every floor pad */
           anchorGroup.updateMatrixWorld();
-          pushReadout.position.copy(anchorGroup.localToWorld(new THREE.Vector3(0, 3.07, -0.12)));
+          var pushBaseY = stationPanelTopY(stationForGroup(anchorGroup)) + 0.12 + 1.38 / 2;
+          pushReadout.position.copy(anchorGroup.localToWorld(new THREE.Vector3(0, pushBaseY, -0.12)));
           pushReadout.quaternion.copy(anchorGroup.quaternion);
         }
         pushReadout.visible = true;
@@ -1091,7 +1140,7 @@
          standpoint, clear of Diana's round and the floor pads. */
       var drawerGroup = null; /* set by the label-failure drawer, below */
 
-      function drawSelectionPlate(ctx, w, h, title, body, noteText, plainText) {
+      function drawSelectionPlate(ctx, w, h, title, body, noteText, plainText, tag) {
         var g = ctx.createLinearGradient(0, 0, 0, h);
         g.addColorStop(0, "#16202e"); g.addColorStop(1, "#0d141d");
         ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
@@ -1100,6 +1149,19 @@
         ctx.strokeStyle = "rgba(201,168,106,0.18)"; ctx.lineWidth = 1;
         ctx.strokeRect(26, 26, w - 52, h - 52);
         var maxW = w - 112;
+        /* the evidence-status tag, carried on the plate exactly as the
+           desktop detail panel carries it — the immersive surface does
+           not drop the object's standing */
+        var titleY = 96, ruleY = 128, bodyY = 182;
+        if (tag) {
+          ctx.font = "700 30px 'Avenir Next', 'Segoe UI', sans-serif";
+          var tw2 = ctx.measureText(tag).width + 40;
+          ctx.fillStyle = TAG_COLORS[tag] || "#8fa3b8";
+          rr(ctx, 56, 40, tw2, 50, 25); ctx.fill();
+          ctx.fillStyle = "#0d1420";
+          ctx.fillText(tag, 76, 78);
+          titleY = 152; ruleY = 184; bodyY = 238;
+        }
         var titleSize = 52;
         ctx.font = "600 " + titleSize + "px Georgia, 'Times New Roman', serif";
         while (ctx.measureText(title).width > maxW && titleSize > 34) {
@@ -1107,12 +1169,12 @@
           ctx.font = "600 " + titleSize + "px Georgia, 'Times New Roman', serif";
         }
         ctx.fillStyle = "#f0ead9";
-        ctx.fillText(title, 56, 96);
+        ctx.fillText(title, 56, titleY);
         ctx.strokeStyle = "rgba(201,168,106,0.35)"; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(56, 128); ctx.lineTo(w - 56, 128); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(56, ruleY); ctx.lineTo(w - 56, ruleY); ctx.stroke();
         ctx.fillStyle = "#ccd6e0";
         ctx.font = "400 40px 'Avenir Next', 'Segoe UI', sans-serif";
-        var y = 182, lastBase = 130;
+        var y = bodyY, lastBase = bodyY - 52;
         String(body || "").split("\n").forEach(function (seg) {
           if (!seg) { y += 26; return; }
           y = wrapText(ctx, seg, 56, y, maxW, 52);
@@ -1143,18 +1205,19 @@
       }
       function selectionPlateTexture(d) {
         /* the note line exactly as the detail panel prints it:
-           fragments ("that …") take the prefix; full sentences stand */
+           lowercase fragments ("that …") take the prefix; full
+           sentences stand as written */
         var noteText = d.note || "";
-        if (/^that\s/i.test(noteText)) noteText = "Does not prove — " + noteText;
+        if (/^that\s/.test(noteText)) noteText = "Does not prove — " + noteText;
         var plainText = d.plain || "";
         /* lay the plate out once on a scratch canvas to learn how tall
            it must be, then draw it for real at exactly that height */
         var scratch = document.createElement("canvas");
         scratch.width = 1024; scratch.height = 1800;
-        var need = drawSelectionPlate(scratch.getContext("2d"), 1024, 1800, d.title || "", d.body || "", noteText, plainText);
+        var need = drawSelectionPlate(scratch.getContext("2d"), 1024, 1800, d.title || "", d.body || "", noteText, plainText, d.tag || "");
         var Hpx = Math.max(320, Math.ceil(need));
         var tex = makeTexture(1024, Hpx, function (ctx, w, h) {
-          drawSelectionPlate(ctx, w, h, d.title || "", d.body || "", noteText, plainText);
+          drawSelectionPlate(ctx, w, h, d.title || "", d.body || "", noteText, plainText, d.tag || "");
         });
         return { tex: tex, faceH: Hpx * 2.0 / 1024 };
       }
@@ -1180,16 +1243,18 @@
           pushReadout.rotation.set(0, 0, 0);
         } else if (anchorObj === bridgeGroup) {
           /* just inside the room from the span, over the floor — the
-             span itself stays empty, as it must */
+             span itself holds only its symbolic diagram, as it must */
           pushReadout.position.set(0, 0.30 + H / 2, -7.15);
           pushReadout.rotation.set(0, 0, 0);
         } else if (stName && stationByName[stName]) {
           /* above the station's own panel, in the station's own
-             facing — the push plate's station placement, grown from
-             the panel's top edge by the plate's own height */
+             facing — the push plate's station placement, its base
+             derived from the panel's actual framed top plus a margin,
+             grown by half the plate's own framed height (H + 0.09) */
           var sg = stationByName[stName].group;
           sg.updateMatrixWorld();
-          pushReadout.position.copy(sg.localToWorld(new THREE.Vector3(0, 2.45 + H / 2, -0.12)));
+          var selBaseY = stationPanelTopY(stationByName[stName]) + 0.12 + (H + 0.09) / 2;
+          pushReadout.position.copy(sg.localToWorld(new THREE.Vector3(0, selBaseY, -0.12)));
           pushReadout.quaternion.copy(sg.quaternion);
         } else if (trailMarkers.some(function (m) { return m.group === anchorObj; })) {
           /* above the stone, stepped toward the room centre, high
@@ -1231,7 +1296,7 @@
       registerClickable(capsuleGroup, {
         title: "The capsule",
         tag: "PROXY",
-        body: "A bounded model system on a bench: a selective shell with labelled ports, and signed flows that cross it separately — nutrient and signal in, product and heat out, a violet return path looping back. Nothing blends into one river.\n\nInside: a core, a differentiation field of distinct patterns, and an archive spine of eight records. A record lights only when a later step of the trail stands on it.\n\nModel of machinery. Not a consciousness detector.",
+        body: "A bounded model system on a bench: a selective shell with labelled ports, and signed flows that cross it separately — nutrient and signal in, product and heat out, a violet return path looping back. Nothing blends into one river.\n\nInside: a core, a differentiation field of distinct patterns, and an archive spine of eight records. The records light in step order as the trail advances — an ordinal history display: the records behind the current step stand lit. The lighting marks position in the trail's history, not a verified dependency.\n\nModel of machinery. Not a consciousness detector.",
         note: "Does not prove anything inside the shell is aware. The shell is the claim; the flows are the bookkeeping."
       });
 
@@ -1261,14 +1326,18 @@
           body: "Records what a push does: how far the response spreads, whether the system returns, and how long the answer lasts.",
           note: "that answering a push is the same as answering." },
         { title: "Gates / Provenance", tag: "NOT_VERIFIED",
-          body: "Every claim bound to its receipt — a hash, a run, a name. Anything unbound stays on this wall as NOT_VERIFIED rather than borrowing confidence.",
+          body: "The exhibits on this wall are static transcriptions of the programme record, carried into this room as exhibit text and checked against the record they were taken from. Nothing here re-binds a displayed value to a live corpus while you stand here — where the record itself stands unverified, the tag says NOT_VERIFIED rather than borrowing confidence.",
           note: "that a passed gate was the right gate." },
         { title: "Synchrony", tag: "NOT_IDENTIFIABLE",
-          body: "Watches for parts falling into step across the boundary. It hangs apart from CausalMatrix, across the room's widest gap, because the two are confused too easily — and this wall refuses the confusion.",
+          body: "Watches for parts falling into step across the boundary. It hangs immediately beyond the empty kept-apart frame from CausalMatrix — the frame sits physically between the two panels — because the two are confused too easily, and this wall refuses the confusion: an empty frame, not a shared panel, is what separates them.",
           note: "that shared timing means a shared driver." }
       ];
-      /* angles in degrees along the north arc; note the empty slot before Synchrony */
-      var LEDGER_ANGLES = [-50, -37.5, -25, -12.5, 0, 12.5, 25, 37.5, 54];
+      /* angles in degrees along the north arc; note the empty slot before
+         Synchrony. CausalMatrix and Gates / Provenance trade places so
+         CausalMatrix hangs immediately west of the empty kept-apart frame
+         and Synchrony immediately beyond it — the frame physically sits
+         between the two panels it exists to separate. */
+      var LEDGER_ANGLES = [-50, -37.5, 37.5, -12.5, 0, 12.5, 25, -25, 54];
       /* every leg's selection plate carries the same plain-words block:
          one leg of nine, never summed */
       var LEDGER_PLAIN = "One leg of nine, standing on its own. The legs are different kinds of evidence and are never added into a total or a consciousness score.";
@@ -1302,7 +1371,7 @@
         registerClickable(gap, {
           title: "Kept apart",
           tag: "NOT_IDENTIFIABLE",
-          body: "An empty frame, hung on purpose. Synchrony hangs beyond it; CausalMatrix hangs far to the west. The gap between them is the wall's own argument: falling into step together and causing each other are different claims, and the room keeps a physical distance between them.",
+          body: "An empty frame, hung on purpose between the two panels it separates. CausalMatrix hangs immediately to its west; Synchrony hangs immediately beyond it to the east. The frame between them is the wall's own argument: falling into step together and causing each other are different claims, and the room keeps a physical frame — empty, and in the way — between them.",
           note: "Does not prove the two are unrelated. It proves the room refuses to let one borrow the other's evidence."
         });
       })();
@@ -1375,6 +1444,7 @@
           tag: "PROXY", spread: 1.1 },
         { name: "Seizure-like", kind: "spikes",
           body: "Passed all five frozen gates — but its parameters did not produce hypersynchrony.\n\nFrozen gates passed: 5 of 5",
+          plain: "Passed all 5 machinery checks — and the regime its name promises, hypersynchrony, was not produced. Passing the gates is not the thing the name claims.",
           lesson: "A label is not a regime.",
           tag: "MEASURED", spread: 1.3 }
       ];
@@ -1581,7 +1651,8 @@
         { title: "The CCI swing", tag: "NOT_IDENTIFIABLE",
           body: "CCI moved 0.033 → 0.717 — a 21.96× change — when only the non-identifiable inputs changed. Nothing in the system moved. The dial did.",
           plain: "The same system, unchanged. The score swung because unmeasurable assumptions changed underneath it. This number was chosen by its inputs, not measured.",
-          note: "that much of the number was chosen, not measured." },
+          note: "That much of the number was chosen, not measured.",
+          noteLabel: "THE LESSON" },
         { title: "Sleep-EDF, reversed", tag: "PROXY",
           body: "The cross-prediction proxy held in one direction and reversed in deep sleep. It is left on this wall exactly as it fell.",
           note: "that a reversed proxy can be tuned back to life. It stays dead in that direction — not retuned." },
@@ -1591,8 +1662,13 @@
       ];
       WEST.forEach(function (w, i) {
         var p = panelMesh(w, 2.7, 1.63);
-        p.position.set(-10.55, 2.15, -3.6 + i * 3.6);
-        p.lookAt(0, 2.0, -3.6 + i * 3.6);
+        /* on a circular arc of radius 10.45, so each panel's whole
+           framed face — corners included — lies inside the radius-11
+           wall; a straight x = −10.55 line put the two outer centres
+           at radius ≈11.147, behind the wall that displays them */
+        var wz = -3.6 + i * 3.6;
+        p.position.set(-Math.sqrt(10.45 * 10.45 - wz * wz), 2.15, wz);
+        p.lookAt(0, 2.0, wz);
         scene.add(p);
         registerClickable(p, { title: w.title, tag: w.tag, body: w.body, note: w.note, plain: w.plain });
       });
@@ -1628,7 +1704,10 @@
           body: "2026-12-16 — the Capsule Chamber blueprint is registered: one circular room, a model of machinery at its centre, the ledger on its walls, and a gap left honestly empty. You are standing in its first build." }
       ];
       var TRAIL_POINTS = [
-        [0, 8.35], [1.9, 7.3], [3.5, 5.6], [4.7, 3.4],
+        /* the first stone stands east of the door, clear of the
+           Entrance pad: at (0, 8.35) its disc covered the pad's
+           centre, so a downward ray at the pad met the stone first */
+        [1.35, 8.35], [1.9, 7.3], [3.5, 5.6], [4.7, 3.4],
         [5.15, 0.9], [4.8, -1.7], [3.4, -4.1], [1.6, -6.1]
       ];
       /* dotted path */
@@ -1698,17 +1777,26 @@
         scene.add(stripGroup);
         scene.add(mk);
         trailMarkers.push({ group: mk, disc: disc, rim: rim, beam: beam, num: num, dim: isDim });
-        registerClickable(mk, {
+        var stepDetail = {
           title: "Trail step " + (i + 1) + " — " + STEPS[i].label,
           tag: STEPS[i].status,
           body: STEPS[i].body,
           note: "A rendered trail is a representation, not evidence. The receipts live in the programme's record; this floor only points at them.",
           plain: STEPS[i].plain,
           step: i
-        });
+        };
+        registerClickable(mk, stepDetail);
+        /* the headline strip carries the same step detail, so tapping
+           the strip to read it returns the step it names */
+        registerClickable(stripGroup, stepDetail);
       });
 
-      /* the empty span — never bridged, never decorated over */
+      /* the empty span — never bridged. What lies on the floor here is
+         an explicitly symbolic floor diagram of the span: a dashed
+         outline and lettering drawn on the room's floor, not a deck
+         and not a crossing. The floor and the survey rings run under
+         the drawing because the drawing is on the floor; the signage
+         says so, so signs and implementation agree. */
       var bridgeGroup = new THREE.Group();
       scene.add(bridgeGroup);
       (function () {
@@ -1726,6 +1814,9 @@
         var words = flatTextPlane("experience bridge — missing", 5.0, { px: 76, color: "#aebfd2" });
         words.position.set(0, 0.03, -8.62);
         bridgeGroup.add(words);
+        var sub = flatTextPlane("symbolic floor diagram — not a crossing", 4.2, { px: 64, color: "#8fa3b8" });
+        sub.position.set(0, 0.032, -7.98);
+        bridgeGroup.add(sub);
         var hit = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.85),
           new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
         hit.rotation.x = -Math.PI / 2;
@@ -1735,7 +1826,7 @@
       registerClickable(bridgeGroup, {
         title: "experience bridge — missing",
         tag: "NOT_RUN",
-        body: "This span is empty, and it stays empty.\n\nEverything else in this room is bookkeeping: flows, records, residuals, receipts. What it is like to be the system on the bench — if that phrase even applies — is not bookkeeping, and no panel here will pretend to carry you across.\n\nThe gap is not decorated, bridged, or faked. It is labelled, and left.",
+        body: "This span is empty, and it stays empty.\n\nWhat lies on the floor here is a symbolic floor diagram of the span — a dashed outline and lettering drawn on the room's floorboards, not a deck, not a structure, not a crossing. The floor and the survey rings run underneath the drawing because the drawing is drawn on the floor; stepping over the outline crosses nothing, because there is no bridge under your feet — only its diagram.\n\nEverything else in this room is bookkeeping: flows, records, residuals, receipts. What it is like to be the system on the bench — if that phrase even applies — is not bookkeeping, and no panel here will pretend to carry you across.\n\nThe gap is not decorated, bridged, or faked. It is drawn, labelled as a drawing, and left empty.",
         note: "Does not prove there is nothing across the gap. It proves this room will not invent the crossing."
       });
 
@@ -1789,10 +1880,15 @@
         herLight.position.set(0, 1.6, 0.2);
         diana.add(herLight);
       })();
+      /* Diana's two standing statements, defined once and used
+         unchanged in both the physical plaque and the selectable
+         detail — neither surface re-words the other */
+      var DIANA_SCRIPTED = "The figure walks a scripted round of the chamber — animation, not a live presence.";
+      var DIANA_NOTE_FULL = "Does not prove anything about Diana. Presence here is a role in the work, not a measurement.";
       var dianaPlaque = panelMesh({
         title: "Diana",
-        body: "Researcher, verifier, challenger, record-keeper. Beside the work, not inside the capsule. The figure walks a scripted round of the chamber — animation, not a live presence.",
-        note: "anything about Diana. Presence here is a role in the work, not a measurement."
+        body: "Researcher, verifier, challenger, record-keeper. Beside the work, not inside the capsule. " + DIANA_SCRIPTED,
+        note: DIANA_NOTE_FULL
       }, 1.65, 1.0);
       dianaPlaque.position.set(3.95, 1.15, 3.15);
       dianaPlaque.lookAt(3.95 + 1.4, 1.1, 3.15 + 2.2);
@@ -1800,8 +1896,8 @@
       var dianaDetail = {
         title: "Diana",
         tag: "RECORDED",
-        body: "A figure beside the bench — a light-marker for the researcher in the room.\n\nDiana — researcher, verifier, challenger, record-keeper. Beside the work, not inside the capsule.\n\nThe figure walks a scripted round of the chamber — around the capsule, along the ledger wall, past the hard cases, along the broken proxies and by the evidence trail, pausing at each before returning to rest beside the capsule. It is animation, a role in the work, not a live presence.\n\nShe is not the system under study, and the figure makes no claim about her either. It marks a seat at the table: the one that checks the receipts.",
-        note: "Does not prove anything about Diana. Presence here is a role in the work, not a measurement."
+        body: "A figure beside the bench — a light-marker for the researcher in the room.\n\nDiana — researcher, verifier, challenger, record-keeper. Beside the work, not inside the capsule.\n\n" + DIANA_SCRIPTED + " Her round takes her around the capsule, along the ledger wall, past the hard cases, along the broken proxies and by the evidence trail, pausing at each before returning to rest beside the capsule.\n\nShe is not the system under study, and the figure makes no claim about her either. It marks a seat at the table: the one that checks the receipts.",
+        note: DIANA_NOTE_FULL
       };
       registerClickable(diana, dianaDetail);
       registerClickable(dianaPlaque, dianaDetail);
@@ -1873,6 +1969,7 @@
         return a;
       }
       function updateDiana(dt, tNow) {
+        if (dianaHidden) return; /* dismissed: she neither walks nor shows */
         if (REDUCED || !dianaPeriod) {
           /* reduced motion: she keeps her post beside the capsule */
           diana.position.set(2.85, 0, 2.30);
@@ -1917,14 +2014,14 @@
         title: "Capsule Chamber 0",
         tag: "NOT_RUN",
         body: "Capsule Chamber 0 — desktop/WebXR emulator. Blueprint 2026-12-16. VR build and Quest test were NOT_RUN until today; this chamber is the first run.\n\nOne circular room. At its centre, a model of machinery. On the north wall, the ledger-vector — nine legs, no total. East, the hard cases. West, the broken proxies, kept visible on purpose. Underfoot, the evidence trail — ending at a span that stays empty.\n\nWalk it in any order. Tap anything brass-framed to read it.\n\nStatic snapshot of the record as of 2026-12-24 — live corpus binding not verified.",
-        note: "A rendered trail is a representation, not evidence. Anything unbound in this room shows NOT_VERIFIED rather than a confident value."
+        note: "A rendered trail is a representation, not evidence. The exhibits in this room are static transcriptions of the programme record as of 2026-12-24; nothing here re-binds them to a live corpus."
       };
       var entrancePlaque = panelMesh({
         title: "Capsule Chamber 0",
         tag: "NOT_RUN",
         body: "Desktop / WebXR emulator. Blueprint 2026-12-16. VR build and Quest test were NOT_RUN until today; this chamber is the first run.",
         note: "A rendered trail is a representation, not evidence.",
-        noteLabel: "THE STANDING RULE"
+        noteLabel: "THE HONEST LINE"
       }, 2.2, 1.33);
       entrancePlaque.position.set(-2.7, 1.5, 7.6);
       entrancePlaque.lookAt(0.5, 1.35, 10.5);
@@ -2015,7 +2112,15 @@
       doorPlate.position.set(2.7, 1.73, 7.6);
       doorPlate.lookAt(-0.5, 1.4, 10.5);
       scene.add(doorPlate);
-      registerClickable(doorPlate, entranceDetail);
+      /* the door plate's own detail — its number key, the content the
+         plate itself carries, so selecting it to read it larger
+         returns the key and not the general entrance description */
+      registerClickable(doorPlate, {
+        title: "How to read the numbers",
+        tag: "RECORDED",
+        body: "The number key, as it stands on the door plate:\n\nMost scales here run 0 to 1.\nIntegration — how much the parts move together.\nSpread — how much a push travels to other parts.\nSpread 0 means nothing travels.\nNo number in this room is a consciousness score.",
+        note: "A rendered trail is a representation, not evidence. The key explains the scales; it does not raise any number on them."
+      });
 
       /* ================================================================
          DETAIL PANEL + SELECTION
@@ -2042,6 +2147,24 @@
       });
       if (window.matchMedia && window.matchMedia("(max-width: 820px)").matches) setDetailCollapsed(true);
 
+      /* Diana's dismiss control — the blueprint's provision: her
+         figure is optional and easy to dismiss. Hidden means hidden:
+         no rendering, and no raycast participation either, so she can
+         neither be seen nor intercept a press meant for something
+         behind her. Her plaque stays; it is a panel, not the figure. */
+      var dianaHidden = false;
+      var dianaBtn = document.getElementById("dianaBtn");
+      function setDianaHidden(h) {
+        dianaHidden = h;
+        diana.visible = !h;
+        var ci = clickables.indexOf(diana);
+        if (h && ci >= 0) clickables.splice(ci, 1);
+        if (!h && ci < 0) clickables.push(diana);
+        dianaBtn.setAttribute("aria-pressed", h ? "true" : "false");
+        dianaBtn.textContent = h ? "Show Diana" : "Hide Diana";
+      }
+      dianaBtn.addEventListener("click", function () { setDianaHidden(!dianaHidden); });
+
       /* hide/show the screen furniture — the room can stand alone */
       var furnBtn = document.getElementById("furnBtn");
       furnBtn.addEventListener("click", function () {
@@ -2053,14 +2176,19 @@
       selSprite.visible = false;
       scene.add(selSprite);
 
+      /* a selection sequence number: every deliberate selection bumps
+         it, so a push that finishes later can tell whether the visitor
+         has moved on to something newer in the meantime */
+      var selSeq = 0;
       function selectDetail(d, anchorObj) {
+        selSeq++;
         /* the in-world plate follows the selection, as the detail
            panel's own content is replaced: a push detail leaves the
            plate to the push code, which raises it with the result at
            its bench; any other anchored selection raises the plate at
            that object with that object's own detail; the anchorless
            call the room loads with leaves the plate down */
-        if (/^Push registered/.test(d.title || "")) { /* the push raises its own plate */ }
+        if (/^Push complete/.test(d.title || "")) { /* the push raises its own plate */ }
         else if (anchorObj) showSelectionReadout(d, anchorObj);
         else hidePushReadout();
         dTitle.textContent = d.title;
@@ -2069,8 +2197,10 @@
         if (d.tag) dTag.style.background = TAG_COLORS[d.tag] || "#8fa3b8";
         dBody.textContent = d.body || "";
         var nn = d.note || "";
-        /* fragments ("that …") take the prefix; full sentences stand as written */
-        dNote.textContent = /^that\s/i.test(nn) ? "Does not prove — " + nn : nn;
+        /* lowercase fragments ("that …") take the prefix; full
+           sentences — including ones opening "That …" as a complete
+           statement — stand as written, never negated by the prefix */
+        dNote.textContent = /^that\s/.test(nn) ? "Does not prove — " + nn : nn;
         /* the plain-words block closes the entry, when the object has one */
         dPlain.innerHTML = "";
         if (d.plain) {
@@ -2142,11 +2272,12 @@
         camera.lookAt(orbit.target);
       }
       var pointers = new Map();
-      var lastPinch = 0, downAt = null, moved = false;
+      var lastPinch = 0, downAt = null, moved = false, gestureMulti = false;
       var dom = renderer.domElement;
       dom.style.touchAction = "none";
       dom.addEventListener("pointerdown", function (e) {
         dom.setPointerCapture(e.pointerId);
+        if (pointers.size >= 1) gestureMulti = true; /* a second pointer joins: this gesture can no longer end as a tap */
         pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         downAt = { x: e.clientX, y: e.clientY };
         moved = false;
@@ -2168,16 +2299,22 @@
           lastPinch = d;
         }
       });
-      function endPointer(e) {
+      /* completion and cancellation are separate paths: a pointerup
+         can complete a tap; a pointercancel only cleans up — a
+         cancelled press never activates what it happened to be over.
+         A gesture that ever held more than one pointer likewise never
+         resolves into a tap. */
+      function endPointer(e, completed) {
         pointers.delete(e.pointerId);
         if (pointers.size < 2) lastPinch = 0;
         if (pointers.size === 0) {
-          if (downAt && !moved) handleTap(e.clientX, e.clientY);
+          if (completed && downAt && !moved && !gestureMulti) handleTap(e.clientX, e.clientY);
           downAt = null;
+          gestureMulti = false;
         }
       }
-      dom.addEventListener("pointerup", endPointer);
-      dom.addEventListener("pointercancel", endPointer);
+      dom.addEventListener("pointerup", function (e) { endPointer(e, true); });
+      dom.addEventListener("pointercancel", function (e) { endPointer(e, false); });
       dom.addEventListener("wheel", function (e) {
         e.preventDefault();
         orbitGoal = null;
@@ -2189,7 +2326,7 @@
       function stepKeys(dt) {
         var speed = 3.2 * dt;
         var fwd = new THREE.Vector3(); camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
-        var right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).negate();
+        var right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0));
         var move = new THREE.Vector3();
         if (keysDown["w"] || keysDown["arrowup"]) move.add(fwd);
         if (keysDown["s"] || keysDown["arrowdown"]) move.sub(fwd);
@@ -2205,10 +2342,24 @@
 
       /* ---------------- picking ---------------- */
       var raycaster = new THREE.Raycaster();
+      /* the nearest opaque blocker under the current ray, if any —
+         the readout counts only while raised */
+      function nearestBlockerHit() {
+        var list = [];
+        for (var bi = 0; bi < blockers.length; bi++) {
+          if (blockers[bi].userData.readoutBlock && !pushReadout.visible) continue;
+          list.push(blockers[bi]);
+        }
+        if (!list.length) return null;
+        var bh = raycaster.intersectObjects(list, false);
+        return bh.length ? bh[0] : null;
+      }
       function pickAt(cx, cy) {
         var ndc = new THREE.Vector2((cx / window.innerWidth) * 2 - 1, -(cy / window.innerHeight) * 2 + 1);
         raycaster.setFromCamera(ndc, camera);
         var hits = raycaster.intersectObjects(clickables, true);
+        var bh2 = nearestBlockerHit();
+        if (bh2 && (!hits.length || bh2.distance < hits[0].distance)) return null;
         if (hits.length) {
           var o = hits[0].object;
           while (o && !o.userData.detail) o = o.parent;
@@ -2221,6 +2372,9 @@
         if (!hit) return;
         if (hit.userData.isPushBench) { runPush("capsule"); return; }
         if (hit.userData.isStationBtn) {
+          /* admission before selection: while a demonstration runs,
+             the press is rejected visibly and nothing changes state */
+          if (pushAnim) { showBusyPushNotice(); return; }
           selectDetail(hit.userData.detail, hit);
           setSelectedStation(hit.userData.stationName);
           runPush("station");
@@ -2253,7 +2407,8 @@
           }
           m.group.position.y = active ? 0.05 : 0.02;
         });
-        /* a record lights only when a later step depends on it */
+        /* ordinal history: the records behind the current step stand
+           lit — position in the trail's history, not a dependency claim */
         records.forEach(function (rec, ri2) {
           rec.material.emissiveIntensity = ri2 < stepIndex ? 0.85 : 0;
         });
@@ -2261,7 +2416,7 @@
           selectDetail({
             title: "Trail step " + (stepIndex + 1) + " — " + STEPS[stepIndex].label,
             tag: STEPS[stepIndex].status,
-            body: STEPS[stepIndex].body + (stepIndex > 0 ? "\n\nBehind you, " + stepIndex + " record" + (stepIndex === 1 ? "" : "s") + " in the capsule's spine now stand lit — the ones this step depends on. Records light for their dependents, not for themselves." : ""),
+            body: STEPS[stepIndex].body + (stepIndex > 0 ? "\n\nBehind you, " + stepIndex + " record" + (stepIndex === 1 ? "" : "s") + " in the capsule's spine now stand lit — the ordinal history up to this step. The lighting marks where the trail has been, not a dependency this step was verified to stand on." : ""),
             note: "A rendered trail is a representation, not evidence.",
             plain: STEPS[stepIndex].plain
           }, trailMarkers[stepIndex].group);
@@ -2277,14 +2432,19 @@
          ================================================================ */
       var selectedStation = "Battery";
       var pushAnim = null;
+      /* busy-push admission: a push request that arrives while a
+         demonstration is running is rejected visibly, before any
+         selection state changes — never silently swallowed */
+      function showBusyPushNotice() {
+        setXRStatus("A push demonstration is still running — wait for it to finish before starting another.");
+        stationPushBtn.textContent = "Push running…";
+        setTimeout(function () { stationPushBtn.textContent = "Push " + selectedStation; }, 1600);
+      }
       function runPush(which) {
-        if (pushAnim) return;
+        if (pushAnim) { showBusyPushNotice(); return; }
         var isCapsule = which === "capsule";
         var st = isCapsule ? null : stationByName[selectedStation];
-        pushAnim = { t: 0, dur: 2.8, capsule: isCapsule, station: st };
-        if (isCapsule) {
-          records.forEach(function (rec, ri3) { if (ri3 === 6) rec.material.emissiveIntensity = 0.9; });
-        }
+        pushAnim = { t: 0, dur: 2.8, capsule: isCapsule, station: st, selSeqAtStart: selSeq };
       }
       document.getElementById("pushBtn").addEventListener("click", function () { runPush("capsule"); });
       /* station pushes get their own small button, labelled with the current station */
@@ -2313,17 +2473,6 @@
             ring.scale.set(s, s, 1);
             ring.material.opacity = 0.5 * (1 - lt);
           });
-          if (!pushAnim.reported && t > 0.25) {
-            pushAnim.reported = true;
-            var capsulePushDetail = {
-              title: "Push registered — the capsule",
-              tag: "PROXY",
-              body: "The model was pushed, and the model answered:\n\nSpread — the response rings cross the inner survey ring and reach toward the second before fading.\nReturn — the capsule settles back onto its centre line; nothing stays displaced.\nDuration — the whole answer takes 2.8 seconds of emulator time.\n\nThese are this emulator's numbers, from this run, about a model. The InterventionResponse leg of the ledger is where the real programme keeps its own.",
-              note: "Does not prove the system noticed being pushed. It proves the model responds — nothing warmer than that."
-            };
-            selectDetail(capsulePushDetail, capsuleGroup);
-            showPushReadout(capsulePushDetail, pushBench, true);
-          }
         } else if (pushAnim.station) {
           var st = pushAnim.station;
           var ring2 = st.ring;
@@ -2338,27 +2487,55 @@
             ring2.scale.set(s2, s2, 1);
             ring2.material.opacity = 0.6 * (1 - lt2);
           }
-          if (!pushAnim.reported && t > 0.2) {
-            pushAnim.reported = true;
-            var stationPushDetail = {
-              title: "Push registered — " + st.name,
-              tag: "PROXY",
-              body: spread === 0
-                ? "The emulator pushed, and the ring did not move — spread 0.\n\nThat is the station's whole lesson, performed: the needles keep their shared rhythm and answer nothing, because nothing connects them. Observationally rich. Causally silent."
-                : "The emulator pushed, and the response spread across the bench before dying out — return complete, nothing left displaced.\n\nThis is the emulator performing the station's shape — the recorded results stay on the station's own panel, where they belong.",
-              note: "Lesson — " + st.lesson
-            };
-            selectDetail(stationPushDetail, st.group);
-            showPushReadout(stationPushDetail, st.group, false);
-          }
         }
         if (t >= 1) {
+          /* the result is reported only now, at completion — never
+             announced mid-animation as though already observed. The
+             demonstration is scripted, and the report says so. If the
+             visitor has selected something newer since the push
+             began, the result does not overwrite that selection; a
+             status line says it was set aside instead. */
+          var finished = pushAnim;
           capsuleGroup.position.x = 0;
           capsuleGroup.rotation.z = 0;
           responseRings.forEach(function (ring) { ring.visible = false; });
-          if (pushAnim.station) pushAnim.station.ring.visible = false;
+          if (finished.station) finished.station.ring.visible = false;
           pushAnim = null;
           setStep(stepIndex, false);
+          if (selSeq !== finished.selSeqAtStart) {
+            setXRStatus("The push demonstration finished. Its result was set aside — you had moved on to something else, and it does not overwrite a newer selection.");
+            return;
+          }
+          if (finished.capsule) {
+            var capsulePushDetail = {
+              title: "Push complete — the capsule",
+              tag: "PROXY",
+              body: "The scripted demonstration has run to completion, and this is the outcome it was scripted to show:\n\nSpread — the response rings crossed the inner survey ring and reached toward the second before fading.\nReturn — the capsule has settled back onto its centre line; nothing stays displaced.\nDuration — the whole answer took 2.8 seconds of emulator time.\n\nThis is a scripted demonstration with predetermined outcomes — the emulator performing the model's shape, not a measurement taken during the run. The InterventionResponse leg of the ledger is where the real programme keeps its own recorded results.",
+              note: "Does not prove the system noticed being pushed. It proves the model responds — nothing warmer than that."
+            };
+            selectDetail(capsulePushDetail, capsuleGroup);
+            showPushReadout(capsulePushDetail, pushBench, true);
+          } else if (finished.station) {
+            var fst = finished.station;
+            var zeroText;
+            if (fst.spread === 0 && fst.name === "Battery") {
+              zeroText = "The scripted demonstration has run to completion: one cell was pushed, and nothing travelled to the other — spread 0, the ring did not move.\n\nThat is this station's whole lesson, performed: the two cells keep their near-perfect shared time and answer nothing, because nothing couples them. Observationally rich. Causally silent.";
+            } else if (fst.spread === 0 && fst.name === "Common Driver") {
+              zeroText = "The scripted demonstration has run to completion: one needle was pushed, and nothing travelled to the others — spread 0, the ring did not move.\n\nThat is this station's whole lesson, performed: the needles keep their shared rhythm because one hidden hand moves them all; push one directly and the hand does not carry it. Observationally rich. Causally silent.";
+            } else if (fst.spread === 0) {
+              zeroText = "The scripted demonstration has run to completion: the push was made, and nothing travelled — spread 0, the ring did not move.\n\nThat is this station's whole lesson, performed: observationally rich, causally silent.";
+            } else {
+              zeroText = "The scripted demonstration has run to completion: the response spread across the bench and died out — return complete, nothing left displaced.\n\nThis is the emulator performing the station's shape — a scripted replay with a predetermined outcome, not a measurement taken during the run. The recorded results stay on the station's own panel, where they belong.";
+            }
+            var stationPushDetail = {
+              title: "Push complete — " + fst.name,
+              tag: "PROXY",
+              body: zeroText,
+              note: "Lesson — " + fst.lesson
+            };
+            selectDetail(stationPushDetail, fst.group);
+            showPushReadout(stationPushDetail, fst.group, false);
+          }
         }
       }
 
@@ -2376,7 +2553,7 @@
       } else {
         navigator.xr.isSessionSupported("immersive-vr").then(function (ok) {
           setXRStatus(ok
-            ? "WebXR ready. Enter VR puts you at the door, on the floor of the room — point a controller at a brass floor ring (it brightens under the laser) and press the trigger to step there, or push the left thumbstick to walk; point at a panel and press to read it here."
+            ? "WebXR ready. Enter VR puts you at the door, on the floor of the room — point a controller at a brass floor ring (it brightens under the laser) and press the trigger to step there, or push the left thumbstick to walk; point at a panel and press to read it here. Walking pace is set in bounded emulator time: under heavy frame load the room slows rather than jumps."
             : "This browser has WebXR but no immersive-vr — on the Quest 3S, use the Quest Browser. Desktop mode remains complete.");
           vrBtn.addEventListener("click", function () {
             if (!ok) { setXRStatus("Immersive VR is not supported in this browser. Try the Quest Browser on the headset — or stay; the desktop room is the same room."); return; }
@@ -2384,7 +2561,7 @@
               .then(function (session) {
                 return renderer.xr.setSession(session).then(function () {
                   rig.position.set(0 - camera.position.x, 0, 8.2 - camera.position.z);
-                  setXRStatus("In VR. You are standing at the door. Trigger on a floor ring steps you there; the left thumbstick walks. The capsule is straight ahead; the empty span is at the far end, past it.");
+                  setXRStatus("In VR. You are standing at the door. Trigger on a floor ring steps you there; the left thumbstick walks — at a pace set in bounded emulator time, so under heavy frame load the room slows rather than jumps. The capsule is straight ahead; the empty span is at the far end, past it.");
                   session.addEventListener("end", function () {
                     rig.position.set(0, 0, 0);
                     setXRStatus("Back on desktop. The room kept nothing and lost nothing.");
@@ -2402,14 +2579,35 @@
       var _pickM = new THREE.Matrix4();
       /* Cast from the controller's live pose right now. A pad counts only
          when it is the nearest thing under the ray — a panel in front of
-         a pad still wins, so reading a panel never teleports by accident. */
+         a pad still wins, so reading a panel never teleports by accident.
+         Where pad hit discs overlap (the Ledger and Gap discs do), the
+         destination is chosen by intent, not by registry order: a hit
+         inside a pad's visible ring band wins first, then the smallest
+         distance from the hit point to a pad's centre. An opaque
+         blocker — the raised readout, the central bench — stops the
+         ray at the surface the visitor actually sees. */
       function pickFromController(c) {
         c.updateMatrixWorld();
         _pickM.identity().extractRotation(c.matrixWorld);
         raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld);
         raycaster.ray.direction.set(0, 0, -1).applyMatrix4(_pickM);
         raycaster.camera = camera;
-        var padHit = raycaster.intersectObjects(pads, false);
+        var padHits = raycaster.intersectObjects(pads, false);
+        var bestPad = null;
+        if (padHits.length) {
+          var scored = padHits.map(function (h) {
+            var ctr = new THREE.Vector3();
+            h.object.getWorldPosition(ctr);
+            var dCtr = Math.hypot(h.point.x - ctr.x, h.point.z - ctr.z);
+            return { hit: h, dCtr: dCtr, inRing: dCtr >= 0.40 && dCtr <= 0.57 };
+          });
+          scored.sort(function (a, b) {
+            if (a.inRing !== b.inRing) return a.inRing ? -1 : 1;
+            if (a.dCtr !== b.dCtr) return a.dCtr - b.dCtr;
+            return a.hit.distance - b.hit.distance;
+          });
+          bestPad = scored[0].hit;
+        }
         var hits = raycaster.intersectObjects(clickables, true);
         var clickObj = null, clickDist = Infinity;
         if (hits.length) {
@@ -2417,9 +2615,14 @@
           while (o && !o.userData.detail) o = o.parent;
           if (o) { clickObj = o; clickDist = hits[0].distance; }
         }
-        if (padHit.length && padHit[0].distance <= clickDist) return { pad: padHit[0].object, distance: padHit[0].distance };
+        var bh = nearestBlockerHit();
+        var blockDist = bh ? bh.distance : Infinity;
+        var padDist = bestPad ? bestPad.distance : Infinity;
+        if (blockDist <= padDist && blockDist <= clickDist) return { blocker: true, distance: blockDist };
+        if (bestPad && padDist <= clickDist) return { pad: bestPad.object, distance: padDist };
         if (clickObj) return { obj: clickObj, distance: clickDist };
-        if (padHit.length) return { pad: padHit[0].object, distance: padHit[0].distance };
+        if (bestPad) return { pad: bestPad.object, distance: padDist };
+        if (bh) return { blocker: true, distance: blockDist };
         return null;
       }
       /* Teleport moves the rig (the dolly the camera rides in), never the
@@ -2442,9 +2645,11 @@
         c.addEventListener("selectstart", function () {
           var pick = pickFromController(c);
           if (!pick) return;
+          if (pick.blocker) return; /* the ray stopped at a visible surface */
           if (pick.pad) { teleportToPad(pick.pad); return; }
           if (pick.obj.userData.isPushBench) runPush("capsule");
           else if (pick.obj.userData.isStationBtn) {
+            if (pushAnim) { showBusyPushNotice(); return; }
             selectDetail(pick.obj.userData.detail, pick.obj);
             setSelectedStation(pick.obj.userData.stationName);
             runPush("station");
@@ -2465,8 +2670,11 @@
         pads.forEach(function (p) { p.userData.hovered = false; });
         xrControllers.forEach(function (entry) {
           var pick = pickFromController(entry.c);
-          if (pick && pick.pad) {
-            pick.pad.userData.hovered = true;
+          if (pick && pick.pad) pick.pad.userData.hovered = true;
+          /* the laser ends at the nearest interaction of any kind —
+             pad, clickable or blocker — so what the visitor sees the
+             laser touch is what a press would act on */
+          if (pick && pick.distance) {
             entry.ray.scale.z = Math.max(1, pick.distance / 3.2);
           } else {
             entry.ray.scale.z = 1;
@@ -2489,9 +2697,15 @@
 
       /* left-thumbstick smooth locomotion — a second way to move in VR:
          glide relative to where the visitor is facing, at a gentle pace,
-         kept inside the room. Teleport stays as it was. */
+         kept inside the room. Teleport stays as it was.
+         Speed rule, stated plainly: movement runs in bounded emulator
+         time. The frame step is capped at 0.05 s, so the pace is
+         1.7 m/s of emulator time; under heavy frame load the room
+         slows rather than jumps — it does not promise unconditional
+         wall-clock speed. The XR status line says the same. */
       var _stkFwd = new THREE.Vector3(), _stkRight = new THREE.Vector3(), _stkMove = new THREE.Vector3();
       var _stkUp = new THREE.Vector3(0, 1, 0);
+      var _stkLastFwd = new THREE.Vector3(0, 0, -1); /* most recent reliable horizontal heading */
       function stepThumbstick(dt) {
         var session = renderer.xr.getSession ? renderer.xr.getSession() : null;
         if (!session) return;
@@ -2500,12 +2714,29 @@
           var src = sources[i];
           if (src.handedness !== "left" || !src.gamepad) continue;
           var axes = src.gamepad.axes;
-          var ax = axes.length > 2 ? axes[2] : (axes[0] || 0);
-          var ay = axes.length > 3 ? axes[3] : (axes[1] || 0);
-          if (Math.abs(ax) < 0.15 && Math.abs(ay) < 0.15) return;
+          /* whole axis pairs only: four or more axes take the stick
+             pair (2, 3); exactly two take (0, 1); any other count is
+             not a mapping this room trusts, and the source is skipped
+             rather than mixing indices from different controls */
+          var ax, ay;
+          if (axes.length >= 4) { ax = axes[2] || 0; ay = axes[3] || 0; }
+          else if (axes.length === 2) { ax = axes[0] || 0; ay = axes[1] || 0; }
+          else continue;
+          /* a radial dead zone: the stick's magnitude decides, so a
+             diagonal nudge is judged by the same measure as an axial
+             one. A neutral source does not end the search — a later
+             left source in the same frame is still heard. */
+          if (Math.hypot(ax, ay) < 0.15) continue;
           camera.getWorldDirection(_stkFwd); _stkFwd.y = 0;
-          if (_stkFwd.lengthSq() < 0.0001) return;
-          _stkFwd.normalize();
+          if (_stkFwd.lengthSq() >= 0.01) {
+            _stkFwd.normalize();
+            _stkLastFwd.copy(_stkFwd); /* reliable heading, kept */
+          } else {
+            /* looking nearly straight up or down: keep walking the
+               way the visitor last reliably faced, instead of stopping
+               dead or normalising noise */
+            _stkFwd.copy(_stkLastFwd);
+          }
           _stkRight.crossVectors(_stkFwd, _stkUp);
           _stkMove.set(0, 0, 0).addScaledVector(_stkFwd, -ay).addScaledVector(_stkRight, ax);
           if (_stkMove.lengthSq() > 1) _stkMove.normalize();
